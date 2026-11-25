@@ -98,6 +98,28 @@ router.get('/activos',
   }
 )
 
+// ─── GET /api/dropscan/operadores/offline-snapshot — Active operators with PIN hashes for offline validation ───
+// Must stay before any '/:id' route. Never log the response (contains pin_hash).
+router.get('/offline-snapshot',
+  authenticateToken, loadFullUser,
+  requirePermission('dropscan.escaneo', 'ver'),
+  async (req, res) => {
+    try {
+      const result = await req.tQuery(
+        `SELECT id, nombre, pin_hash
+         FROM usuarios_internos
+         WHERE activo = true AND eliminado = false AND tenant_id = $1
+         ORDER BY nombre ASC`,
+        [req.tenantId]
+      )
+      res.json({ operadores: result.rows, generated_at: new Date().toISOString() })
+    } catch (error) {
+      console.error('Offline snapshot operadores error:', error.message)
+      res.status(500).json({ error: 'Error generando snapshot de operadores' })
+    }
+  }
+)
+
 // ─── POST /api/dropscan/operadores — Create internal operator ───
 router.post('/',
   authenticateToken, loadFullUser,
