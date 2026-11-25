@@ -13,7 +13,7 @@ export const getRecords = (payload) => {
   return []
 }
 
-export const getOutboundList = () => getOutboundListFromSheets()
+export const getOutboundList = (opts) => getOutboundListFromSheets(opts)
 
 export const getOutboundDetail = (orderNo) => getOutboundDetailFromSheets(orderNo)
 

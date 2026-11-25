@@ -599,8 +599,8 @@ export async function getInventoryList() {
   return { success: true, data: { records, total: records.length, partial } }
 }
 
-export async function getOutboundList() {
-  if (!cache.outbound.data) {
+export async function getOutboundList(opts = {}) {
+  if (!cache.outbound.data && !opts?.forceFresh) {
     const cached = readOutboundRecordCache()
     if (cached?.records?.length) {
       loadSheet('outbound').catch(() => {})

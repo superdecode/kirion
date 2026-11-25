@@ -2494,6 +2494,11 @@ export default {
     'connection.syncError': 'Error al Sincronizar: ',
     'connection.pending':   'Pendiente',
     'connection.sync':      'Sincronizar',
+    'offline.prepare': 'Preparar sin conexión',
+    'offline.preparing': 'Preparando...',
+    'offline.ready': 'Listo hace {age}',
+    'offline.stale': 'Datos desactualizados, actualizar',
+    'offline.failed': 'No se pudo preparar todo',
     'connection.syncing':   'Sincronizando...',
     'connection.surtidoRejected': '{count} registro(s) de Surtido no se pudieron guardar (la sesión ya no era válida)',
     // ── SubscriptionGuard ──────────────────────────────────────────────────────

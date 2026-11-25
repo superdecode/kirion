@@ -31,6 +31,16 @@ describe('cachedGet', () => {
     },
   );
 
+  it('forceFresh rethrows network failure even with a cache and still writes on success', async () => {
+    await cachedGet('ff', async () => 'old');
+    await expect(
+      cachedGet('ff', async () => { throw networkError(); }, { forceFresh: true }),
+    ).rejects.toThrow('Network Error');
+    expect(await readSnapshot('ff')).toBe('old');
+    await cachedGet('ff', async () => 'new', { forceFresh: true });
+    expect(await readSnapshot('ff')).toBe('new');
+  });
+
   it('rethrows network failure when cache is empty', async () => {
     await expect(
       cachedGet('empty', async () => { throw networkError(); }),

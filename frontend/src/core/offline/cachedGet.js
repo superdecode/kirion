@@ -26,7 +26,8 @@ async function readRaw(key) {
  * @template T
  * @param {string} key
  * @param {() => Promise<T>} fetcher
- * @param {{ maxAgeMs?: number }} [opts]
+ * @param {{ maxAgeMs?: number, forceFresh?: boolean }} [opts] forceFresh rethrows
+ *   network failures instead of falling back to the snapshot.
  * @returns {Promise<T>}
  */
 export async function cachedGet(key, fetcher, opts = {}) {
@@ -39,7 +40,7 @@ export async function cachedGet(key, fetcher, opts = {}) {
     }
     return data;
   } catch (error) {
-    if (!isNetworkFailure(error)) throw error;
+    if (opts.forceFresh || !isNetworkFailure(error)) throw error;
     const snap = await readRaw(key);
     if (!snap || snap.data === undefined) throw error;
     const { maxAgeMs } = opts;

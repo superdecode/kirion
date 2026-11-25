@@ -2596,6 +2596,11 @@ export default {
     'connection.syncError': '同步失败：',
     'connection.pending':   '条待同步',
     'connection.sync':      '立即同步',
+    'offline.prepare': '准备离线数据',
+    'offline.preparing': '准备中...',
+    'offline.ready': '已准备（{age}前）',
+    'offline.stale': '数据已过期，点击更新',
+    'offline.failed': '部分数据准备失败',
     'connection.syncing':   '同步中...',
     'connection.surtidoRejected': '{count} 条分拣记录未能保存（会话已失效）',
 

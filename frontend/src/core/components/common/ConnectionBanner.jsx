@@ -7,6 +7,7 @@ import { syncOfflineQueue, syncModuleQueue } from '../../services/offlineSync'
 import { syncSurtidoPendingQueue } from '../../../modules/Surtido/services/surtidoSync'
 import { useSurtidoStore } from '../../../modules/Surtido/stores/surtidoStore'
 import { useI18nStore } from '../../stores/i18nStore'
+import PrepareOfflineButton from './PrepareOfflineButton'
 
 export default function ConnectionBanner() {
   const { t } = useI18nStore()
@@ -58,6 +59,8 @@ export default function ConnectionBanner() {
   const showBanner = status === 'offline' || degraded || queueLen > 0 || syncError
 
   return (
+    <>
+    {status === 'online' && !showBanner && <PrepareOfflineButton variant="strip" />}
     <AnimatePresence>
       {showBanner && (
         <motion.div
@@ -115,10 +118,14 @@ export default function ConnectionBanner() {
                 <RefreshCw className="w-3 h-3 inline mr-1" />{t('connection.sync')}
               </button>
             )}
+            {status === 'online' && (
+              <PrepareOfflineButton variant="banner" tone={degraded || syncError ? 'light' : 'dark'} />
+            )}
             {syncing && <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin shrink-0" />}
           </div>
         </motion.div>
       )}
     </AnimatePresence>
+    </>
   )
 }
