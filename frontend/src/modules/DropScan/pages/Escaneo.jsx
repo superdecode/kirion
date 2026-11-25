@@ -237,9 +237,9 @@ export default function Escaneo() {
     } catch { toast.error(t('toast.error')) }
   }
 
-  const { data: empresasData, isSuccess: empresasLoaded } = useQuery({ queryKey: ['dropscan-empresas'], queryFn: ds.getEmpresas, enabled: backendOnline })
-  const { data: canalesData, isSuccess: canalesLoaded } = useQuery({ queryKey: ['dropscan-canales'], queryFn: ds.getCanales, enabled: backendOnline })
-  const { data: parametrosData } = useQuery({ queryKey: ['dropscan-parametros'], queryFn: ds.getParametros, enabled: backendOnline })
+  const { data: empresasData, isSuccess: empresasLoaded } = useQuery({ queryKey: ['dropscan-empresas'], queryFn: ds.getEmpresas, networkMode: 'always' })
+  const { data: canalesData, isSuccess: canalesLoaded } = useQuery({ queryKey: ['dropscan-canales'], queryFn: ds.getCanales, networkMode: 'always' })
+  const { data: parametrosData } = useQuery({ queryKey: ['dropscan-parametros'], queryFn: ds.getParametros, networkMode: 'always' })
   const gpt = parametrosData?.guias_por_tarima || 100
   const pesoHabilitado = parametrosData?.peso_habilitado === true
   const unidadPeso = parametrosData?.unidad_peso || 'kg'

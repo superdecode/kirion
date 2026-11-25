@@ -1,4 +1,5 @@
 import api from '../../../core/services/api'
+import { cachedGet } from '../../../core/offline/cachedGet'
 
 // Sessions
 export const startSession = (empresa_id, canal_id, operadorPayload = {}) =>
@@ -115,13 +116,13 @@ export const getEscaneadoresList = (fecha_inicio, fecha_fin, empresa_id, canal_i
 // Config (used by Escaneo for session start dropdowns)
 // Use the full dropscan config endpoint which returns empresas[] on each canal
 export const getEmpresas = () =>
-  api.get('/DropScan/config/empresas').then(r => r.data)
+  cachedGet('dropscan:empresas', () => api.get('/DropScan/config/empresas').then(r => r.data))
 
 export const getCanales = () =>
-  api.get('/DropScan/config/canales').then(r => r.data)
+  cachedGet('dropscan:canales', () => api.get('/DropScan/config/canales').then(r => r.data))
 
 export const getParametros = () =>
-  api.get('/DropScan/config/parametros').then(r => r.data)
+  cachedGet('dropscan:parametros', () => api.get('/DropScan/config/parametros').then(r => r.data))
 
 export const getGuideUsage = () =>
   api.get('/DropScan/guide-usage').then(r => r.data)

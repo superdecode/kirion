@@ -1,4 +1,5 @@
 import api from '../../../core/services/api'
+import { cachedGet, readSnapshot } from '../../../core/offline/cachedGet'
 
 // ==================== OPERADORES INTERNOS ====================
 
@@ -7,9 +8,26 @@ export const getOperadores = async () => {
   return data
 }
 
+// Full offline snapshot (includes pin_hash); consumed only by offlinePin.
+export const getOperadoresSnapshot = () =>
+  cachedGet('dropscan:operadores', () => api.get('/DropScan/operadores/offline-snapshot').then(r => r.data))
+
+// Strips pin_hash: callers other than offlinePin only see id and nombre.
+const snapshotToActivos = (snapshot) =>
+  (Array.isArray(snapshot?.operadores) ? snapshot.operadores : [])
+    .filter(op => op.activo !== false)
+    .map(({ id, nombre }) => ({ id, nombre }))
+
 export const getOperadoresActivos = async () => {
-  const { data } = await api.get('/DropScan/operadores/activos')
-  return data
+  try {
+    return await cachedGet('dropscan:operadores-activos', () =>
+      api.get('/DropScan/operadores/activos').then(r => r.data))
+  } catch (error) {
+    if (error?.response) throw error
+    const snapshot = await readSnapshot('dropscan:operadores')
+    if (!snapshot) throw error
+    return snapshotToActivos(snapshot)
+  }
 }
 
 export const createOperador = async (operadorData) => {

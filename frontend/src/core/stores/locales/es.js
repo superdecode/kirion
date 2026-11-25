@@ -528,6 +528,7 @@ export default {
     'operador.locked': 'Bloqueado',
     'operador.lockedMessage': 'Demasiados intentos fallidos. intente en {minutes} minutos.',
     'operador.noOperators': 'No hay escaneadores activos. contacte al administrador para agregar escaneadores internos en configuración.',
+    'operador.offlineNoSnapshot': 'No hay datos de operadores guardados para uso sin conexión. Conéctese una vez para sincronizarlos.',
     // Recount Mode
     'recount.title': 'Modo Reconteo',
     'recount.subtitle': 'Validación rápida de guías en la tarima actual',

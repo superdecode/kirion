@@ -655,6 +655,7 @@ export default {
     'operador.locked': '已锁定',
     'operador.lockedMessage': '尝试次数过多，请在{minutes}分钟后重试。',
     'operador.noOperators': '暂无活跃扫描员。请联系管理员在配置中添加内部扫描员。',
+    'operador.offlineNoSnapshot': '没有可离线使用的扫描员数据。请先联网同步一次。',
 
     // Recount Mode / 复盘模式
     'recount.title': '复盘模式',

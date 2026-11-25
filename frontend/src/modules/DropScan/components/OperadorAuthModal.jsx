@@ -5,6 +5,8 @@ import Modal from '../../../core/components/common/Modal'
 import { useAuthStore } from '../../../core/stores/authStore'
 import { useOperadorStore } from '../stores/operadorStore'
 import { useI18nStore } from '../../../core/stores/i18nStore'
+import { useOfflineStore } from '../../../core/stores/offlineStore'
+import { verifyPinOffline } from '../services/offlinePin'
 import * as operadoresService from '../services/operadoresService'
 import {
   UserCheck, Shield, ChevronDown, Lock, AlertTriangle, Loader2, CheckCircle
@@ -104,6 +106,7 @@ function LowLevelModal({ onClose, onAuthenticated, user, setOperador, t }) {
     queryKey: ['dropscan-operadores-activos'],
     queryFn: operadoresService.getOperadoresActivos,
     enabled: true,
+    networkMode: 'always',
   })
 
   // Focus PIN when operator is selected
@@ -126,7 +129,34 @@ function LowLevelModal({ onClose, onAuthenticated, user, setOperador, t }) {
     setIsValidating(true)
     setError('')
 
+    const applyOffline = (result) => {
+      if (result.ok) {
+        setOperador({
+          operador: result.operador,
+          nivelUsuario: user.rol_nombre,
+          usuarioInternoId: result.operador.id,
+        })
+        onAuthenticated()
+      } else if (result.error === 'BLOQUEADO') {
+        setIsLocked(true)
+        setLockoutMinutes(result.lockout_minutes || 5)
+        setError('')
+      } else if (result.error === 'INACTIVO') {
+        setError(t('operador.userInactive'))
+      } else if (result.error === 'PIN_INCORRECTO') {
+        setError(t('operador.wrongPin'))
+        setAttemptsRemaining(result.intentos_restantes)
+        setPin('')
+      } else {
+        setError(t('operador.offlineNoSnapshot'))
+      }
+    }
+
     try {
+      if (useOfflineStore.getState().status === 'offline') {
+        applyOffline(await verifyPinOffline(parseInt(selectedId), pin))
+        return
+      }
       const result = await operadoresService.validarPin(parseInt(selectedId), pin)
       if (result.success) {
         setOperador({
@@ -137,7 +167,16 @@ function LowLevelModal({ onClose, onAuthenticated, user, setOperador, t }) {
         onAuthenticated()
       }
     } catch (err) {
-      const data = err.response?.data
+      if (!err.response) {
+        // Network failure only: server 4xx/5xx never falls back to offline.
+        try {
+          applyOffline(await verifyPinOffline(parseInt(selectedId), pin))
+        } catch {
+          setError(t('toast.error'))
+        }
+        return
+      }
+      const data = err.response.data
       if (data?.error === 'BLOQUEADO') {
         setIsLocked(true)
         setLockoutMinutes(data.lockout_minutes || 5)
