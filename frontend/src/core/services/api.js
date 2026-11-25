@@ -206,7 +206,11 @@ api.interceptors.response.use(
       // redirect to login if the user is already navigating away (handled by isHandling401).
       const isAuthMeRequest = error.config?.url?.includes('/auth/me')
 
-      if (!isLoginRequest && !isAuthMeRequest && !isHandling401) {
+      // A 401 during an offline sync must not log the user out: the sync stops and
+      // keeps the queue, and the next sync retries once the session is valid.
+      const isSyncRunning = useOfflineStore.getState().syncing === true
+
+      if (!isLoginRequest && !isAuthMeRequest && !isSyncRunning && !isHandling401) {
         isHandling401 = true
 
         _onUnauthorized?.()

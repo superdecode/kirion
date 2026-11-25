@@ -9,6 +9,18 @@ import { startSession, updateGuiaPeso } from '../../modules/DropScan/services/dr
 import { isOfflineSessionId } from '../../modules/DropScan/utils/offlineSession'
 
 let syncInProgress = false
+// Both sync loops run in parallel (ConnectionBanner): `syncing` stays true until the last one ends.
+let activeSyncs = 0
+
+function beginSync(store) {
+  activeSyncs += 1
+  store.setSyncing(true)
+}
+
+function endSync(store) {
+  activeSyncs = Math.max(0, activeSyncs - 1)
+  if (activeSyncs === 0) store.setSyncing(false)
+}
 
 const isCreateSession = (item) => item.kind === 'create_session'
 
@@ -73,7 +85,7 @@ export async function syncOfflineQueue() {
   if (syncInProgress || store.queue.length === 0) return { synced: 0, failed: 0, skipped: 0, errors: [] }
 
   syncInProgress = true
-  store.setSyncing(true)
+  beginSync(store)
   store.setSyncError(null)
 
   let synced = 0
@@ -81,6 +93,8 @@ export async function syncOfflineQueue() {
   let skipped = 0
   const errors = []
   const deadSessions = new Set()
+  // Sessions with an item that failed for good: later items stay queued, in order.
+  const blockedSessions = new Set()
 
   try {
     const snapshot = [...store.queue]
@@ -128,6 +142,8 @@ export async function syncOfflineQueue() {
         continue
       }
 
+      if (blockedSessions.has(item.sessionId)) continue
+
       try {
         await api.post(`/DropScan/sessions/${item.sessionId}/scan`, {
           codigo_guia: item.codigo_guia,
@@ -167,13 +183,17 @@ export async function syncOfflineQueue() {
           break
         }
 
-        failed++
         errors.push(`${item.codigo_guia}: ${msg}`)
-        break
+        failed++
+        // Network errors and 5xx: the server is unreachable or unhealthy, stop and keep everything.
+        if (!err.response || status >= 500) break
+        // Any other error is specific to this item: keep it queued, hold back the
+        // rest of its session to preserve order, and carry on with other sessions.
+        blockedSessions.add(item.sessionId)
       }
     }
   } finally {
-    store.setSyncing(false)
+    endSync(store)
     if (errors.length > 0) store.setSyncError(errors.join('; '))
     syncInProgress = false
   }
@@ -185,16 +205,17 @@ let moduleSyncInProgress = false
 
 /**
  * Replays queued offline events for Surtido, Inventario, and Despacho modules.
- * Returns { synced, failed }.
+ * Returns { synced, failed, errors }.
  */
 export async function syncModuleQueue() {
   const store = useOfflineStore.getState()
-  if (moduleSyncInProgress || store.moduleQueue.length === 0) return { synced: 0, failed: 0 }
+  if (moduleSyncInProgress || store.moduleQueue.length === 0) return { synced: 0, failed: 0, errors: [] }
 
   moduleSyncInProgress = true
-  store.setSyncing(true)
+  beginSync(store)
   let synced = 0
   let failed = 0
+  const errors = []
 
   try {
     for (const item of [...store.moduleQueue]) {
@@ -229,21 +250,24 @@ export async function syncModuleQueue() {
       } catch (err) {
         const status = err.response?.status
         if (status === 401 || status === 429) break
-        // 4xx client errors (except 429): item is unrecoverable, discard it
-        if (status >= 400 && status < 500) {
+        const msg = err.response?.data?.error || err.message
+        // 4xx client errors (except 401/429): item is unrecoverable, discard it and report it
+        if (isPermanentRejection(status)) {
           store.dequeueModule(item.id)
           failed++
+          errors.push(`${item.type}: descartado (${msg})`)
         } else {
           // Network / 5xx: keep in queue, stop to preserve order
           failed++
+          errors.push(`${item.type}: ${msg}`)
           break
         }
       }
     }
   } finally {
     moduleSyncInProgress = false
-    store.setSyncing(false)
+    endSync(store)
   }
 
-  return { synced, failed }
+  return { synced, failed, errors }
 }

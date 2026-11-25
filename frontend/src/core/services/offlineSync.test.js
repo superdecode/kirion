@@ -26,7 +26,8 @@ vi.mock('../../modules/Recepcion/services/recepcionService', () => ({ scanCode: 
 import api from './api'
 import { startSession } from '../../modules/DropScan/services/dropscanService'
 import { useOfflineStore } from '../stores/offlineStore'
-import { syncOfflineQueue } from './offlineSync'
+import { addScanEvent } from '../../modules/Surtido/services/surtidoService'
+import { syncOfflineQueue, syncModuleQueue } from './offlineSync'
 
 const httpErr = (status, error = 'x') => Object.assign(new Error(error), { response: { status, data: { error } } })
 
@@ -209,5 +210,116 @@ describe('enqueueSessionCreate', () => {
     const item = createItem()
     useOfflineStore.getState().enqueueSessionCreate(item)
     expect(useOfflineStore.getState().queue).toEqual([item])
+  })
+})
+
+describe('sync hardening', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    globalThis.window = { dispatchEvent: () => true }
+    globalThis.CustomEvent = class {}
+    useOfflineStore.setState({ queue: [], moduleQueue: [], sessionRemaps: {}, syncing: false, lastSyncError: null })
+  })
+
+  it('a 422 on a session A item continues with session B and keeps A items queued in order', async () => {
+    useOfflineStore.setState({
+      queue: [scanItem(1, 1, 'A1', 10), scanItem(2, 1, 'A2', 10), scanItem(3, 2, 'B1', 20)],
+    })
+    api.post.mockImplementation(async (url, body) => {
+      if (body.codigo_guia === 'A1') throw httpErr(422, 'invalida')
+      return { data: {} }
+    })
+
+    const result = await syncOfflineQueue()
+
+    expect(postedScans().map((p) => p.codigo_guia)).toEqual(['A1', 'B1'])
+    expect(result.synced).toBe(1)
+    expect(result.failed).toBe(1)
+    expect(useOfflineStore.getState().queue.map((i) => i.id)).toEqual([1, 2])
+    expect(useOfflineStore.getState().lastSyncError).toContain('A1')
+  })
+
+  it('a 500 stops the loop and keeps everything', async () => {
+    useOfflineStore.setState({ queue: [scanItem(1, 1, 'A1', 10), scanItem(2, 2, 'B1', 20)] })
+    api.post.mockRejectedValue(httpErr(500, 'boom'))
+
+    const result = await syncOfflineQueue()
+
+    expect(api.post).toHaveBeenCalledTimes(1)
+    expect(result.failed).toBe(1)
+    expect(useOfflineStore.getState().queue).toHaveLength(2)
+  })
+
+  it('a network error stops the loop and keeps everything', async () => {
+    useOfflineStore.setState({ queue: [scanItem(1, 1, 'A1', 10), scanItem(2, 2, 'B1', 20)] })
+    api.post.mockRejectedValue(new Error('Network Error'))
+
+    await syncOfflineQueue()
+
+    expect(api.post).toHaveBeenCalledTimes(1)
+    expect(useOfflineStore.getState().queue).toHaveLength(2)
+  })
+
+  it('a 401 stops the loop, keeps the queue and never touches the redirect', async () => {
+    const pushed = []
+    globalThis.window = { dispatchEvent: (e) => { pushed.push(e); return true }, history: { replaceState: vi.fn() } }
+    useOfflineStore.setState({ queue: [scanItem(1, 1, 'A1', 10), scanItem(2, 2, 'B1', 20)] })
+    api.post.mockRejectedValue(httpErr(401, 'expired'))
+
+    const result = await syncOfflineQueue()
+
+    expect(api.post).toHaveBeenCalledTimes(1)
+    expect(result.errors[0]).toContain('sesión expirada')
+    expect(useOfflineStore.getState().queue).toHaveLength(2)
+    expect(pushed).toHaveLength(0)
+    expect(globalThis.window.history.replaceState).not.toHaveBeenCalled()
+  })
+
+  it('keeps syncing true until the last parallel sync finishes', async () => {
+    useOfflineStore.setState({
+      queue: [scanItem(1, 1, 'A1', 10)],
+      moduleQueue: [{ id: 5, type: 'surtido_event', payload: {} }],
+    })
+    let releaseScan
+    api.post.mockImplementation(() => new Promise((resolve) => { releaseScan = () => resolve({ data: {} }) }))
+    addScanEvent.mockResolvedValue({})
+
+    const scanSync = syncOfflineQueue()
+    await syncModuleQueue()
+
+    // The module sync finished while the scan sync is still pending
+    expect(useOfflineStore.getState().syncing).toBe(true)
+    releaseScan()
+    await scanSync
+    expect(useOfflineStore.getState().syncing).toBe(false)
+  })
+
+  it('reports a dropped 4xx module item in errors and keeps going', async () => {
+    useOfflineStore.setState({
+      moduleQueue: [
+        { id: 1, type: 'surtido_event', payload: {} },
+        { id: 2, type: 'surtido_event', payload: {} },
+      ],
+    })
+    addScanEvent.mockRejectedValueOnce(httpErr(422, 'bad')).mockResolvedValueOnce({})
+
+    const result = await syncModuleQueue()
+
+    expect(result.synced).toBe(1)
+    expect(result.failed).toBe(1)
+    expect(result.errors).toHaveLength(1)
+    expect(result.errors[0]).toContain('surtido_event')
+    expect(useOfflineStore.getState().moduleQueue).toEqual([])
+  })
+
+  it('keeps module items on a 5xx and reports the error', async () => {
+    useOfflineStore.setState({ moduleQueue: [{ id: 1, type: 'surtido_event', payload: {} }, { id: 2, type: 'surtido_event', payload: {} }] })
+    addScanEvent.mockRejectedValue(httpErr(503, 'down'))
+
+    const result = await syncModuleQueue()
+
+    expect(addScanEvent).toHaveBeenCalledTimes(1)
+    expect(result.errors).toHaveLength(1)
+    expect(useOfflineStore.getState().moduleQueue).toHaveLength(2)
   })
 })
