@@ -93,9 +93,18 @@ export async function syncOfflineQueue() {
     for (const { id } of snapshot.filter((i) => !isCreateSession(i))) {
       // Read the live item: ids may have been remapped and a weight attached
       // after the snapshot was taken.
-      const liveQueue = useOfflineStore.getState().queue
-      const item = liveQueue.find((i) => i.id === id)
+      let liveQueue = useOfflineStore.getState().queue
+      let item = liveQueue.find((i) => i.id === id)
       if (!item) continue
+
+      // Queued late with the temp ids of a session already created: remap it.
+      const remap = useOfflineStore.getState().sessionRemaps?.[item.sessionId]
+      if (remap) {
+        store.remapQueuedSession({ tempSessionId: item.sessionId, ...remap })
+        liveQueue = useOfflineStore.getState().queue
+        item = liveQueue.find((i) => i.id === id)
+        if (!item) continue
+      }
 
       if (rejected.has(item.sessionId)) {
         skipped++

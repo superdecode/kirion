@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { remapQueueItems } from '../../modules/DropScan/utils/offlineSession'
+import { remapQueueItems, resolveRemappedIds } from '../../modules/DropScan/utils/offlineSession'
 
 /**
  * Offline scan queue — buffers scans when the network is down.
@@ -44,7 +44,9 @@ export const useOfflineStore = create(
         lastConnectionIssue: null,
       }),
 
-      enqueue: (sessionId, codigo_guia, tarimaId) => {
+      enqueue: (rawSessionId, codigo_guia, rawTarimaId) => {
+        // A late scan may still carry the temp ids of an already-synced session
+        const { sessionId, tarimaId } = resolveRemappedIds(rawSessionId, rawTarimaId, get().sessionRemaps)
         const item = {
           id: Date.now() + Math.random(),
           kind: 'scan',
@@ -68,8 +70,15 @@ export const useOfflineStore = create(
 
       /** Rewrites queued scans of an offline session to the real server ids. */
       remapQueuedSession: (ids) => {
-        set((s) => ({ queue: remapQueueItems(s.queue, ids) }))
+        const { tempSessionId, sessionId, tarimaTempId, tarimaId } = ids
+        set((s) => ({
+          queue: remapQueueItems(s.queue, ids),
+          sessionRemaps: { ...s.sessionRemaps, [tempSessionId]: { sessionId, tarimaTempId, tarimaId } },
+        }))
       },
+
+      /** tempSessionId -> real ids of offline sessions already created on the server */
+      sessionRemaps: {},
 
       /** Attaches a weight (kg) to a not-yet-synced scan. Returns false if it already synced. */
       setQueuedScanPeso: (id, pesoKg) => {
@@ -134,7 +143,7 @@ export const useOfflineStore = create(
     }),
     {
       name: 'wms-offline-queue',
-      partialize: (s) => ({ queue: s.queue, moduleQueue: s.moduleQueue, manualOffline: s.manualOffline }),
+      partialize: (s) => ({ queue: s.queue, moduleQueue: s.moduleQueue, manualOffline: s.manualOffline, sessionRemaps: s.sessionRemaps }),
       onRehydrateStorage: () => (state) => {
         if (state?.manualOffline) {
           state.status = 'offline'

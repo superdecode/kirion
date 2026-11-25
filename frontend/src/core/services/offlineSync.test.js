@@ -60,7 +60,7 @@ describe('syncOfflineQueue with offline-created sessions', () => {
     globalThis.CustomEvent = class {
       constructor(type, init) { this.type = type; this.detail = init?.detail }
     }
-    useOfflineStore.setState({ queue: [], syncing: false, lastSyncError: null })
+    useOfflineStore.setState({ queue: [], sessionRemaps: {}, syncing: false, lastSyncError: null })
   })
 
   it('creates the session once, posts dependent scans with the real ids and emits a remap event', async () => {
@@ -159,6 +159,34 @@ describe('syncOfflineQueue with offline-created sessions', () => {
 
     expect(startSession.mock.invocationCallOrder[0]).toBeLessThan(api.post.mock.invocationCallOrder[0])
     expect(postedScans().map((p) => p.codigo_guia)).toEqual(['A', 'B', 'C'])
+  })
+
+  it('remaps a scan enqueued with the temp id after the create already synced', async () => {
+    useOfflineStore.setState({ queue: [createItem()], sessionRemaps: {} })
+    startSession.mockResolvedValue({ sesion: { id: 55 }, tarima_actual: { id: 77 } })
+    api.post.mockResolvedValue({ data: {} })
+    await syncOfflineQueue()
+
+    // Stale render closure: the tab still holds the temp ids
+    useOfflineStore.getState().enqueue('offline-100', 'LATE', 'offline-t-100')
+    await syncOfflineQueue()
+
+    expect(startSession).toHaveBeenCalledTimes(1)
+    expect(postedScans()).toEqual([{ url: '/DropScan/sessions/55/scan', codigo_guia: 'LATE', tarima_id: 77 }])
+    expect(useOfflineStore.getState().queue).toEqual([])
+  })
+
+  it('resolves a temp-id scan already in the queue through the remap map instead of skipping it', async () => {
+    useOfflineStore.setState({
+      queue: [scanItem(5, 'offline-100', 'OLD', 'offline-t-100')],
+      sessionRemaps: { 'offline-100': { sessionId: 55, tarimaTempId: 'offline-t-100', tarimaId: 77 } },
+    })
+    api.post.mockResolvedValue({ data: {} })
+
+    const result = await syncOfflineQueue()
+
+    expect(result.skipped).toBe(0)
+    expect(postedScans()).toEqual([{ url: '/DropScan/sessions/55/scan', codigo_guia: 'OLD', tarima_id: 77 }])
   })
 
   it('sends a weight attached after the queue snapshot was taken', async () => {

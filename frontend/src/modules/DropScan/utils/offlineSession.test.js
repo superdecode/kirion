@@ -5,6 +5,7 @@ import {
   buildOfflineSession,
   remapQueueItems,
   applySessionRemap,
+  resolveRemappedIds,
 } from './offlineSession'
 
 describe('isOfflineSessionId', () => {
@@ -102,5 +103,21 @@ describe('applySessionRemap', () => {
   it('returns the same array when no tab matches', () => {
     const tabs = [{ tabId: 2, session: { id: 9 }, tarima: { id: 10 } }]
     expect(applySessionRemap(tabs, { tempSessionId: 'offline-1', sesion: { id: 1 }, tarima: { id: 2 } })).toBe(tabs)
+  })
+})
+
+describe('resolveRemappedIds', () => {
+  const remaps = { 'offline-1': { sessionId: 55, tarimaTempId: 'offline-t-1', tarimaId: 77 } }
+
+  it('resolves a synced temp session and its temp tarima', () => {
+    expect(resolveRemappedIds('offline-1', 'offline-t-1', remaps)).toEqual({ sessionId: 55, tarimaId: 77 })
+  })
+  it('keeps a tarima that is not the temp one', () => {
+    expect(resolveRemappedIds('offline-1', 99, remaps)).toEqual({ sessionId: 55, tarimaId: 99 })
+  })
+  it('leaves unknown or real ids untouched', () => {
+    expect(resolveRemappedIds('offline-2', 'offline-t-2', remaps)).toEqual({ sessionId: 'offline-2', tarimaId: 'offline-t-2' })
+    expect(resolveRemappedIds(9, 10, remaps)).toEqual({ sessionId: 9, tarimaId: 10 })
+    expect(resolveRemappedIds(9, 10, undefined)).toEqual({ sessionId: 9, tarimaId: 10 })
   })
 })

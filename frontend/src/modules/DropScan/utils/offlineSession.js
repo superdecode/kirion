@@ -81,6 +81,23 @@ export function remapQueueItems(queue, { tempSessionId, tarimaTempId, sessionId,
   })
 }
 
+/**
+ * Resolves ids of a session that was already created on the server, so a scan
+ * queued late with the temp ids (stale render closure) is remapped, not lost.
+ * @param {number|string} sessionId
+ * @param {number|string|null} tarimaId
+ * @param {Record<string, { sessionId: number, tarimaTempId: string, tarimaId: number|null }>} [remaps]
+ * @returns {{ sessionId: number|string, tarimaId: number|string|null }}
+ */
+export function resolveRemappedIds(sessionId, tarimaId, remaps) {
+  const remap = remaps?.[sessionId]
+  if (!remap) return { sessionId, tarimaId }
+  return {
+    sessionId: remap.sessionId,
+    tarimaId: tarimaId === remap.tarimaTempId ? remap.tarimaId : tarimaId,
+  }
+}
+
 const stripOffline = ({ offline: _offline, ...rest }) => rest
 
 /**
