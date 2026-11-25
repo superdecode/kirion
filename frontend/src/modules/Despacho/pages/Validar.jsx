@@ -12,6 +12,8 @@ import FolioTypeModal from '../components/FolioTypeModal'
 import ValidarPorOrden from '../components/ValidarPorOrden'
 import ValidarPorDestino from '../components/ValidarPorDestino'
 import { createFolio, getConductores, getUnidades, getOutboundList } from '../services/despachoService'
+import { useOfflineStore } from '../../../core/stores/offlineStore'
+import { applyFolioRemap, applyFolioRemaps, isOfflineFolioId } from '../utils/offlineFolio'
 
 const TABS_KEY = 'kirion_despacho_tabs'
 const ACTIVE_TAB_KEY = 'kirion_despacho_active_tab'
@@ -152,7 +154,8 @@ export default function Validar() {
   const [tabs, setTabs] = useState(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(TABS_KEY) || 'null')
-      if (Array.isArray(saved) && saved.length > 0) return saved
+      // A folio created offline may have synced while this page was closed
+      if (Array.isArray(saved) && saved.length > 0) return applyFolioRemaps(saved, useOfflineStore.getState().folioRemaps)
     } catch {}
     return []
   })
@@ -179,6 +182,7 @@ export default function Validar() {
     staleTime: 60_000,
     refetchOnWindowFocus: false,
     retry: false,
+    networkMode: 'always',
   })
 
   const { data: conductoresData } = useQuery({
@@ -187,6 +191,7 @@ export default function Validar() {
     enabled: showTypeModal,
     staleTime: 10 * 60_000,
     retry: false,
+    networkMode: 'always',
   })
   const { data: unidadesData } = useQuery({
     queryKey: ['despacho-unidades'],
@@ -194,6 +199,7 @@ export default function Validar() {
     enabled: showTypeModal,
     staleTime: 10 * 60_000,
     retry: false,
+    networkMode: 'always',
   })
   const conductores = conductoresData?.conductores ?? []
   const unidades = unidadesData?.unidades ?? []
@@ -207,6 +213,22 @@ export default function Validar() {
     setActiveTabId(id)
     try { localStorage.setItem(ACTIVE_TAB_KEY, id) } catch {}
   }, [])
+
+  // A folio created offline got its real id on sync: point its tab at it
+  useEffect(() => {
+    const onRemap = (e) => {
+      const { tempFolioId, folio } = e.detail || {}
+      if (!tempFolioId || folio?.id == null) return
+      const current = tabsRef.current
+      const next = applyFolioRemap(current, { tempFolioId, folioId: folio.id, folio_numero: folio.folio_numero })
+      if (next !== current) {
+        tabsRef.current = next
+        saveTabs(next)
+      }
+    }
+    window.addEventListener('despacho:folio-remap', onRemap)
+    return () => window.removeEventListener('despacho:folio-remap', onRemap)
+  }, [saveTabs])
 
   // Pre-load a folio navigated from FolioDetalle → Validar button
   useEffect(() => {
@@ -246,6 +268,8 @@ export default function Validar() {
   }
 
   const { mutate: doCreate, isPending: isCreating } = useMutation({
+    // Offline the service returns a temp folio and queues the create
+    networkMode: 'always',
     mutationFn: async (payload) => {
       const created = await createFolio({
         tipo: payload.tipo,
@@ -268,7 +292,11 @@ export default function Validar() {
       saveTabs(next)
       saveActiveTab(newTab.id)
       setShowTypeModal(false)
-      addToast(`Folio ${folio.folio_numero} creado`, 'success')
+      if (isOfflineFolioId(folio.id)) {
+        addToast(t('desp.validar.folioOfflineCreado'), 'info')
+      } else {
+        addToast(`Folio ${folio.folio_numero} creado`, 'success')
+      }
     },
     onError: (err) => addToast(err?.response?.data?.error || 'Error creando folio', 'error'),
   })

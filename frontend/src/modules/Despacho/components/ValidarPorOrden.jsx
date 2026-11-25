@@ -28,6 +28,8 @@ import { orderNeedsProductLabel, productSkuCandidates, matchesProductSku } from 
 import ScanInputBar from '../../Shared/Wms/ScanInputBar'
 import { useOfflineStore } from '../../../core/stores/offlineStore'
 import OfflineBlockedModal from '../../../core/components/common/OfflineBlockedModal'
+import { isOfflineFolioId, pendingOrderScansFromQueue } from '../utils/offlineFolio'
+import { useOfflineFolioGuard } from '../hooks/useOfflineFolioGuard'
 
 const ORDER_ESTADO_META = {
   pendiente:  { label: 'Pendiente',  cls: 'bg-warm-100 text-warm-600' },
@@ -73,14 +75,19 @@ function ValidationPanel({ order, folioId, onUpdate, canEdit, onAutoConfirm, onC
   const [detailLoading, setDetailLoading] = useState(false)
   const [completed, setCompleted] = useState(false)
   const [currentTarimaNum, setCurrentTarimaNum] = useState(1)
-  const [pendingOfflineScans, setPendingOfflineScans] = useState([])
+  // Seeded from the persisted queue so scans made offline survive a reload
+  const [pendingOfflineScans, setPendingOfflineScans] = useState(
+    () => pendingOrderScansFromQueue(useOfflineStore.getState().moduleQueue, folioId, order.id)
+  )
   const [forceModal, setForceModal] = useState({ open: false, code: '' })
   // Two-scan relabel flow — same shape and flow as ValidarPorDestino's pendingRelabel.
   const [pendingRelabel, setPendingRelabel] = useState(null)
   // SKU gate — same shape and flow as ValidarPorDestino's pendingSku.
   const [pendingSku, setPendingSku] = useState(null)
   const pendingOnlineRef = useRef(new Set())
-  const isOffline = useOfflineStore((s) => s.status === 'offline')
+  const networkOffline = useOfflineStore((s) => s.status === 'offline')
+  // A folio created offline has no server id yet: its scans always queue
+  const isOffline = networkOffline || isOfflineFolioId(folioId)
 
   const scans = order.scans ?? []
   // SKU-cascade scans document a box already counted right before them — never a
@@ -499,6 +506,16 @@ function ValidationPanel({ order, folioId, onUpdate, canEdit, onAutoConfirm, onC
     const code = forceModal.code
     setForceModal({ open: false, code: '' })
     if (!code) return
+    if (isOffline) {
+      useOfflineStore.getState().enqueueModule({
+        type: 'despacho_order_scan',
+        payload: { folioId, orderId: order.id, codigo_caja: code, tarima_ref: currentTarimaRef },
+      })
+      setPendingOfflineScans(p => [...p, code])
+      addToast(`Offline: ${code}, se enviará al recuperar conexión`, 'info')
+      setTimeout(() => scanRef.current?.focus(), 100)
+      return
+    }
     pendingOnlineRef.current.add(code)
     doAddScan({ code, tarimaRef: currentTarimaRef })
     setTimeout(() => scanRef.current?.focus(), 100)
@@ -813,7 +830,7 @@ export default function ValidarPorOrden({ folioId }) {
   const [showConfirmCancel, setShowConfirmCancel] = useState(false)
   const [showConfirmCerrar, setShowConfirmCerrar] = useState(false)
   const [folioCerradoNum, setFolioCerradoNum] = useState(null)
-  const isOfflineMain = useOfflineStore((s) => s.status === 'offline')
+  const isOfflineMain = useOfflineStore((s) => s.status === 'offline') || isOfflineFolioId(folioId)
 
   useEffect(() => {
     const handler = () => initAudio()
@@ -826,6 +843,9 @@ export default function ValidarPorOrden({ folioId }) {
     queryFn: () => getFolio(folioId),
     enabled: !!folioId,
     staleTime: 30_000,
+    // Offline the service answers from the snapshot; only server errors retry
+    networkMode: 'always',
+    retry: (count, err) => !!err?.response && count < 3,
   })
 
   const folio = data?.folio
@@ -950,6 +970,9 @@ export default function ValidarPorOrden({ folioId }) {
     }
   }, [addToast])
 
+  const openConfirmCerrar = useCallback(() => setShowConfirmCerrar(true), [])
+  const openConfirmCancel = useCallback(() => setShowConfirmCancel(true), [])
+
   const openAddOrder = () => {
     setShowAddOrder(true)
     setLookupResult(null)
@@ -997,6 +1020,17 @@ export default function ValidarPorOrden({ folioId }) {
     inlineScanRef.current?.focus()
   }, [localScans, lookupDetail, addToast])
 
+  // Server-only actions are blocked with a toast while the folio is a temp id
+  const guarded = useOfflineFolioGuard(folioId, {
+    openAddOrder,
+    openCerrar: openConfirmCerrar,
+    openCancelar: openConfirmCancel,
+    cerrar: doCerrar,
+    cancelar: doCancelar,
+    removeOrder: doRemoveOrder,
+    updateOrder: doUpdateOrder,
+  })
+
   const handleConfirmAdd = () => {
     pendingOrderNoRef.current = addForm.outbound_order_no
     if (autoValidateRef.current && localScans.length > 0) {
@@ -1008,7 +1042,7 @@ export default function ValidarPorOrden({ folioId }) {
     }
   }
 
-  if (isLoading && !isOfflineMain) {
+  if (isLoading && !data) {
     return <div className="flex justify-center py-16"><LoadingSpinner /></div>
   }
 
@@ -1070,21 +1104,21 @@ export default function ValidarPorOrden({ folioId }) {
           <div className="flex w-full items-center gap-2 shrink-0 sm:w-auto">
             {editable && (
               <button
-                onClick={showAddOrder ? () => { setShowAddOrder(false); setLookupResult(null) } : openAddOrder}
+                onClick={showAddOrder ? () => { setShowAddOrder(false); setLookupResult(null) } : guarded.openAddOrder}
                 className="btn-primary text-xs flex flex-1 items-center justify-center gap-1.5 h-9 sm:h-8 sm:flex-none">
                 {showAddOrder ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
                 {showAddOrder ? t('desp.validar.orden.cerrar') : t('desp.validar.orden.agregarOrden')}
               </button>
             )}
             {folio?.estado === 'en_proceso' && canWrite('despacho.folios') && (
-              <button onClick={() => setShowConfirmCerrar(true)} disabled={cerrando}
+              <button onClick={() => guarded.openCerrar()} disabled={cerrando}
                 className="btn-success text-xs flex flex-1 items-center justify-center gap-1.5 h-9 sm:h-8 sm:flex-none">
                 {cerrando ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
                 {t('desp.validar.orden.cerrarFolio')}
               </button>
             )}
             {canCancelFolio && (
-              <button onClick={() => setShowConfirmCancel(true)} disabled={cancelando}
+              <button onClick={() => guarded.openCancelar()} disabled={cancelando}
                 className="btn-danger text-xs flex items-center justify-center gap-1.5 h-9 px-3 sm:h-8">
                 <XCircle className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">{t('desp.validar.orden.cancelar')}</span>
@@ -1428,7 +1462,7 @@ export default function ValidarPorOrden({ folioId }) {
                   <td className="px-4 py-3.5 hidden sm:table-cell" onClick={e => e.stopPropagation()}>
                     {editable ? (
                       <select value={order.estado}
-                        onChange={e => doUpdateOrder({ orderId: order.id, body: { estado: e.target.value } })}
+                        onChange={e => guarded.updateOrder({ orderId: order.id, body: { estado: e.target.value } })}
                         className="text-xs border border-warm-200 rounded-lg px-2 py-1 bg-white focus:outline-none focus:ring-1 focus:ring-primary-400">
                         {ORDER_ESTADOS.map(e => (
                           <option key={e} value={e}>{ORDER_ESTADO_META[e]?.label}</option>
@@ -1454,7 +1488,7 @@ export default function ValidarPorOrden({ folioId }) {
                         </button>
                         {canDelete('despacho.folios') && (
                           <button
-                            onClick={() => doRemoveOrder({ orderId: order.id })}
+                            onClick={() => guarded.removeOrder({ orderId: order.id })}
                             className="flex h-9 w-9 items-center justify-center rounded-lg text-warm-400 hover:text-danger-500 hover:bg-danger-50 transition-all sm:h-auto sm:w-auto sm:p-1.5 sm:text-warm-200">
                             <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                           </button>
@@ -1476,7 +1510,7 @@ export default function ValidarPorOrden({ folioId }) {
                             folioId={folioId}
                             onUpdate={applyUpdate}
                             canEdit={editable}
-                            onAutoConfirm={(body) => doUpdateOrder({ orderId: order.id, body })}
+                            onAutoConfirm={(body) => guarded.updateOrder({ orderId: order.id, body })}
                             onClose={() => setValidatingOrderId(null)}
                             validarPorTarimas={true}
                             validarEtiquetado={!!folio?.validar_etiquetado}
@@ -1506,7 +1540,7 @@ export default function ValidarPorOrden({ folioId }) {
             <button onClick={() => setShowConfirmCerrar(false)} className="btn-secondary text-sm">
               {t('common.back')}
             </button>
-            <button onClick={() => doCerrar()} disabled={cerrando}
+            <button onClick={() => guarded.cerrar()} disabled={cerrando}
               className="btn-success text-sm flex items-center gap-1.5">
               {cerrando && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               {t('desp.validar.confirmarCierre')}
@@ -1529,7 +1563,7 @@ export default function ValidarPorOrden({ folioId }) {
         footer={
           <div className="flex gap-2 justify-end">
             <button onClick={() => setShowConfirmCancel(false)} className="btn-secondary text-sm">{t('common.back')}</button>
-            <button onClick={() => doCancelar()} disabled={cancelando}
+            <button onClick={() => guarded.cancelar()} disabled={cancelando}
               className="btn-danger text-sm flex items-center gap-1.5">
               {cancelando && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               {t('desp.validar.confirmarCancelacion')}

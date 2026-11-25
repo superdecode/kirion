@@ -4062,6 +4062,8 @@ export default {
     'desp.validar.nuevaSesion': '新建会话',
     'desp.validar.iniciarValidacion': '开始复核',
     'desp.validar.maxSesiones': '最多',
+    'desp.validar.offlineRequiresConnection': '此操作需要网络连接，离线发货单尚未同步',
+    'desp.validar.folioOfflineCreado': '已离线创建发货单，恢复网络后将自动同步',
     'desp.validar.empty.title': '暂无活跃会话',
     'desp.validar.empty.desc': '请创建新的复核会话，以生成发货单并开始扫描箱码。',
     'desp.validar.empty.modos': '复核模式',

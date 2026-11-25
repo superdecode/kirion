@@ -3966,6 +3966,8 @@ export default {
     'desp.validar.nuevaSesion': 'Nueva sesión',
     'desp.validar.iniciarValidacion': 'Iniciar Validación',
     'desp.validar.maxSesiones': 'Máximo',
+    'desp.validar.offlineRequiresConnection': 'Esta acción requiere conexión. El folio offline aún no se sincroniza',
+    'desp.validar.folioOfflineCreado': 'Folio creado sin conexión. Se sincroniza al recuperar la conexión',
     'desp.validar.empty.title': 'Sin sesiones activas',
     'desp.validar.empty.desc': 'Inicia una nueva validación para crear un folio de despacho y comenzar a escanear cajas.',
     'desp.validar.empty.modos': 'Modos de validación',
