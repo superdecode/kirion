@@ -1,0 +1,106 @@
+import { describe, it, expect } from 'vitest'
+import {
+  isOfflineSessionId,
+  shouldStartOffline,
+  buildOfflineSession,
+  remapQueueItems,
+  applySessionRemap,
+} from './offlineSession'
+
+describe('isOfflineSessionId', () => {
+  it('detects temp ids only', () => {
+    expect(isOfflineSessionId('offline-123')).toBe(true)
+    expect(isOfflineSessionId(55)).toBe(false)
+    expect(isOfflineSessionId(null)).toBe(false)
+  })
+})
+
+describe('shouldStartOffline', () => {
+  it('starts offline when the store says offline', () => {
+    expect(shouldStartOffline('offline', null)).toBe(true)
+  })
+  it('starts offline on a network failure without response', () => {
+    expect(shouldStartOffline('online', new Error('Network Error'))).toBe(true)
+  })
+  it('never starts offline on a server response', () => {
+    expect(shouldStartOffline('online', { response: { status: 500 } })).toBe(false)
+    expect(shouldStartOffline('online', { response: { status: 409 } })).toBe(false)
+  })
+  it('does not start offline when online with no error', () => {
+    expect(shouldStartOffline('online', null)).toBe(false)
+  })
+})
+
+describe('buildOfflineSession', () => {
+  it('builds session, tarima and the create_session queue item from one timestamp', () => {
+    const now = 1700000000000
+    const { session, tarima, createItem } = buildOfflineSession({
+      empresaId: 3,
+      canalId: 4,
+      operadorPayload: { usuario_operador: 'Ana' },
+      now,
+    })
+    expect(session).toMatchObject({ id: `offline-${now}`, offline: true, empresa_id: 3, canal_id: 4 })
+    expect(session.fecha_inicio).toBe(new Date(now).toISOString())
+    expect(tarima).toMatchObject({ id: `offline-t-${now}`, codigo: 'OFFLINE', offline: true, cantidad_guias: 0 })
+    expect(createItem).toMatchObject({
+      kind: 'create_session',
+      tempSessionId: session.id,
+      tarimaTempId: tarima.id,
+      empresa_id: 3,
+      canal_id: 4,
+      operadorPayload: { usuario_operador: 'Ana' },
+    })
+    expect(typeof createItem.id).toBe('number')
+    expect(typeof createItem.timestamp).toBe('string')
+  })
+})
+
+describe('remapQueueItems', () => {
+  const ids = { tempSessionId: 'offline-1', tarimaTempId: 'offline-t-1', sessionId: 55, tarimaId: 77 }
+
+  it('rewrites only dependent items and returns new objects', () => {
+    const queue = [
+      { id: 1, sessionId: 'offline-1', tarimaId: 'offline-t-1', codigo_guia: 'A' },
+      { id: 2, sessionId: 'offline-1', tarimaId: 99, codigo_guia: 'B' },
+      { id: 3, sessionId: 9, tarimaId: 10, codigo_guia: 'C' },
+    ]
+    const next = remapQueueItems(queue, ids)
+    expect(next).toEqual([
+      { id: 1, sessionId: 55, tarimaId: 77, codigo_guia: 'A' },
+      { id: 2, sessionId: 55, tarimaId: 99, codigo_guia: 'B' },
+      { id: 3, sessionId: 9, tarimaId: 10, codigo_guia: 'C' },
+    ])
+    expect(queue[0].sessionId).toBe('offline-1')
+    expect(next[2]).toBe(queue[2])
+  })
+})
+
+describe('applySessionRemap', () => {
+  it('swaps the temp session and tarima for the real ones keeping local counts', () => {
+    const tabs = [
+      {
+        tabId: 1,
+        session: { id: 'offline-1', offline: true, fecha_inicio: 'x' },
+        tarima: { id: 'offline-t-1', codigo: 'OFFLINE', offline: true, cantidad_guias: 2 },
+        guias: [{ id: 'offline-9' }],
+      },
+      { tabId: 2, session: { id: 9 }, tarima: { id: 10 } },
+    ]
+    const next = applySessionRemap(tabs, {
+      tempSessionId: 'offline-1',
+      sesion: { id: 55, fecha_inicio: 'y' },
+      tarima: { id: 77, codigo: 'T-77', cantidad_guias: 0 },
+    })
+    expect(next[0].session).toEqual({ id: 55, fecha_inicio: 'y' })
+    expect(next[0].tarima).toEqual({ id: 77, codigo: 'T-77', cantidad_guias: 2 })
+    expect(next[0].guias).toBe(tabs[0].guias)
+    expect(next[1]).toBe(tabs[1])
+    expect(tabs[0].session.id).toBe('offline-1')
+  })
+
+  it('returns the same array when no tab matches', () => {
+    const tabs = [{ tabId: 2, session: { id: 9 }, tarima: { id: 10 } }]
+    expect(applySessionRemap(tabs, { tempSessionId: 'offline-1', sesion: { id: 1 }, tarima: { id: 2 } })).toBe(tabs)
+  })
+})

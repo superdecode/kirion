@@ -1,0 +1,106 @@
+/**
+ * Helpers for DropScan sessions started without a connection.
+ *
+ * An offline session lives under temp ids (`offline-<ts>` / `offline-t-<ts>`)
+ * until the sync creates it on the server; then the queued scans and the open
+ * tab are rewritten to the real ids.
+ */
+
+const OFFLINE_SESSION_PREFIX = 'offline-'
+export const OFFLINE_TARIMA_CODE = 'OFFLINE'
+
+/** @param {unknown} value @returns {boolean} */
+export function isOfflineSessionId(value) {
+  return String(value ?? '').startsWith(OFFLINE_SESSION_PREFIX)
+}
+
+/**
+ * Offline start only when the store reports offline, or the start request
+ * failed without any server response (network failure). Never on 4xx/5xx.
+ * @param {'online'|'offline'} status
+ * @param {unknown} err
+ * @returns {boolean}
+ */
+export function shouldStartOffline(status, err) {
+  if (status === 'offline') return true
+  return Boolean(err) && !err.response
+}
+
+/**
+ * @param {{ empresaId: number, canalId: number, operadorPayload: object, now?: number }} input
+ * @returns {{ session: object, tarima: object, createItem: object }}
+ */
+export function buildOfflineSession({ empresaId, canalId, operadorPayload, now = Date.now() }) {
+  const startedAt = new Date(now).toISOString()
+  const session = {
+    id: `${OFFLINE_SESSION_PREFIX}${now}`,
+    offline: true,
+    empresa_id: empresaId,
+    canal_id: canalId,
+    fecha_inicio: startedAt,
+    usuario_operador: operadorPayload?.usuario_operador || null,
+  }
+  const tarima = {
+    id: `${OFFLINE_SESSION_PREFIX}t-${now}`,
+    codigo: OFFLINE_TARIMA_CODE,
+    offline: true,
+    estado: 'EN_PROCESO',
+    cantidad_guias: 0,
+    empresa_id: empresaId,
+    canal_id: canalId,
+    fecha_inicio: startedAt,
+  }
+  const createItem = {
+    id: now + Math.random(),
+    kind: 'create_session',
+    tempSessionId: session.id,
+    empresa_id: empresaId,
+    canal_id: canalId,
+    operadorPayload: { ...operadorPayload },
+    tarimaTempId: tarima.id,
+    timestamp: startedAt,
+  }
+  return { session, tarima, createItem }
+}
+
+/**
+ * Rewrites queued items that depend on an offline session to its real ids.
+ * Untouched items keep their identity.
+ * @param {object[]} queue
+ * @param {{ tempSessionId: string, tarimaTempId: string, sessionId: number, tarimaId: number|null }} ids
+ * @returns {object[]}
+ */
+export function remapQueueItems(queue, { tempSessionId, tarimaTempId, sessionId, tarimaId }) {
+  return queue.map((item) => {
+    if (item.kind === 'create_session' || item.sessionId !== tempSessionId) return item
+    return {
+      ...item,
+      sessionId,
+      tarimaId: item.tarimaId === tarimaTempId ? tarimaId : item.tarimaId,
+    }
+  })
+}
+
+const stripOffline = ({ offline: _offline, ...rest }) => rest
+
+/**
+ * Replaces the temp session/tarima of the matching tab with the server ones.
+ * The local guide count is kept: queued scans may not have landed yet.
+ * @param {object[]} tabs
+ * @param {{ tempSessionId: string, sesion: object, tarima: object|null }} detail
+ * @returns {object[]}
+ */
+export function applySessionRemap(tabs, { tempSessionId, sesion, tarima }) {
+  if (!tabs.some((tab) => tab.session?.id === tempSessionId)) return tabs
+  return tabs.map((tab) => {
+    if (tab.session?.id !== tempSessionId) return tab
+    const localCount = tab.tarima?.cantidad_guias || 0
+    return {
+      ...tab,
+      session: { ...stripOffline(tab.session), ...sesion },
+      tarima: tarima
+        ? { ...stripOffline(tab.tarima || {}), ...tarima, cantidad_guias: Math.max(localCount, tarima.cantidad_guias || 0) }
+        : tab.tarima,
+    }
+  })
+}

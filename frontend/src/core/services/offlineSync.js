@@ -5,15 +5,65 @@ import { saveInventorySession } from '../../modules/Inventario/services/inventar
 import { addOrderScan, addFolioScan } from '../../modules/Despacho/services/despachoService'
 import { scanCode, relocateScanEvents } from '../../modules/Recepcion/services/recepcionService'
 import { commitPickBatch } from '../../modules/Surtido/services/surtidoService'
-import { updateGuiaPeso } from '../../modules/DropScan/services/dropscanService'
+import { startSession, updateGuiaPeso } from '../../modules/DropScan/services/dropscanService'
+import { isOfflineSessionId } from '../../modules/DropScan/utils/offlineSession'
 
 let syncInProgress = false
+
+const isCreateSession = (item) => item.kind === 'create_session'
+
+// 4xx (except 401/429) means the server rejected the request for good.
+const isPermanentRejection = (status) => status >= 400 && status < 500 && status !== 401 && status !== 429
+
+function emitSessionRemap(detail) {
+  if (typeof window === 'undefined') return
+  window.dispatchEvent(new CustomEvent('dropscan:session-remap', { detail }))
+}
+
+/**
+ * Creates the sessions that were started offline, rewriting their queued scans
+ * to the real ids. Returns the temp ids whose creation was rejected (with the
+ * reason), or `stop` when a transient failure means the whole sync must wait.
+ */
+async function syncSessionCreates(store, items, errors) {
+  const rejected = new Map()
+  for (const item of items) {
+    try {
+      const data = await startSession(item.empresa_id, item.canal_id, item.operadorPayload || {})
+      const sesion = data?.sesion
+      const tarima = data?.tarima_actual || null
+      if (sesion?.id == null) throw new Error('respuesta sin sesión')
+      store.dequeue(item.id)
+      store.remapQueuedSession({
+        tempSessionId: item.tempSessionId,
+        tarimaTempId: item.tarimaTempId,
+        sessionId: sesion.id,
+        tarimaId: tarima?.id ?? null,
+      })
+      emitSessionRemap({ tempSessionId: item.tempSessionId, sesion, tarima })
+    } catch (err) {
+      const status = err.response?.status
+      const msg = err.response?.data?.error || err.message
+      if (isPermanentRejection(status)) {
+        rejected.set(item.tempSessionId, msg)
+        store.dequeue(item.id)
+        continue
+      }
+      errors.push(`sesión offline: ${msg}`)
+      return { rejected, stop: true }
+    }
+  }
+  return { rejected, stop: false }
+}
 
 /**
  * Replays all queued offline scans in FIFO order.
  * Called automatically when the browser comes back online.
  * Returns { synced: number, failed: number, skipped: number, errors: string[] }
- * 
+ *
+ * Sessions started offline (`create_session` items) are created first, then
+ * their scans are rewritten to the real session/tarima ids and replayed.
+ *
  * Session-level errors (404, 400 "No hay tarima activa") skip the item
  * instead of blocking the entire queue — a dead session shouldn't prevent
  * other sessions' scans from syncing.
@@ -33,7 +83,36 @@ export async function syncOfflineQueue() {
   const deadSessions = new Set()
 
   try {
-    for (const item of [...store.queue]) {
+    const snapshot = [...store.queue]
+    const { rejected, stop } = await syncSessionCreates(store, snapshot.filter(isCreateSession), errors)
+    if (stop) {
+      failed++
+      return { synced, failed, skipped, errors }
+    }
+
+    for (const { id } of snapshot.filter((i) => !isCreateSession(i))) {
+      // Read the live item: ids may have been remapped and a weight attached
+      // after the snapshot was taken.
+      const liveQueue = useOfflineStore.getState().queue
+      const item = liveQueue.find((i) => i.id === id)
+      if (!item) continue
+
+      if (rejected.has(item.sessionId)) {
+        skipped++
+        errors.push(`${item.codigo_guia}: no se pudo crear la sesión offline (${rejected.get(item.sessionId)}) (omitido)`)
+        store.dequeue(item.id)
+        continue
+      }
+
+      if (isOfflineSessionId(item.sessionId)) {
+        // Its create_session was queued after this sync started: leave it for the next run.
+        if (liveQueue.some((i) => isCreateSession(i) && i.tempSessionId === item.sessionId)) continue
+        skipped++
+        errors.push(`${item.codigo_guia}: sesión offline sin crear (omitido)`)
+        store.dequeue(item.id)
+        continue
+      }
+
       if (deadSessions.has(item.sessionId)) {
         skipped++
         store.dequeue(item.id)

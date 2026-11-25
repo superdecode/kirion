@@ -550,6 +550,8 @@ export default {
     'scan.starting': 'Iniciando...',
     'scan.sessionStarted': 'Sesión Iniciada',
     'scan.sessionEnded': 'Sesión Finalizada',
+    'scan.offlineSessionStarted': 'Sesión iniciada sin conexión. Se sincronizará al volver la red',
+    'scan.offlineRequiresConnection': 'Esta acción requiere conexión. La sesión offline aún no se sincroniza',
     'scan.sound': 'Sonido',
     'scan.mute': 'Silencio',
     'scan.of100Guides': 'De 100 Guías',

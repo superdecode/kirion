@@ -22,6 +22,7 @@ import {
   Download, Edit3, Lock, ShieldAlert, Timer, Zap
 } from 'lucide-react'
 import { scoreTrackingCode } from '../utils/trackingValidator'
+import { buildOfflineSession, shouldStartOffline, isOfflineSessionId, applySessionRemap } from '../utils/offlineSession'
 import { useOfflineStore } from '../../../core/stores/offlineStore'
 import { syncModuleQueue } from '../../../core/services/offlineSync'
 import { saveGuiaPeso, isPesoQueued } from '../services/pesoClient'
@@ -354,7 +355,8 @@ export default function Escaneo() {
       }
     })
 
-    setTabs(nextTabs)
+    // Tabs of sessions started offline are not on the server yet: keep them.
+    setTabs(prev => [...nextTabs, ...prev.filter(tb => isOfflineSessionId(tb.session?.id))].slice(0, MAX_ACTIVE_TABS))
     setActiveTabId(nextTabs[0].tabId)
     return true
   }, [allCanales, empresas])
@@ -426,6 +428,20 @@ export default function Escaneo() {
     })
   }, [activeTabId])
 
+  /* Sessions started offline get their real ids once the sync creates them */
+  useEffect(() => {
+    const onRemap = (e) => { if (e.detail) setTabs(prev => applySessionRemap(prev, e.detail)) }
+    window.addEventListener('dropscan:session-remap', onRemap)
+    return () => window.removeEventListener('dropscan:session-remap', onRemap)
+  }, [])
+
+  /* Server-only actions cannot run against a session (or guide) that only exists offline */
+  const requireServerSession = (tab, guiaId = null) => {
+    if (!isOfflineSessionId(tab?.session?.id) && !isOfflineSessionId(guiaId)) return true
+    toast.warning(t('scan.offlineRequiresConnection'))
+    return false
+  }
+
   /* ── operator auth flow ────────────────────────────── */
   const [authTarget, setAuthTarget] = useState('start') // 'start' or 'addTab'
 
@@ -486,18 +502,17 @@ export default function Escaneo() {
     }
     if (!pickerEmpresa || !pickerCanal) return
     setIsStarting(true)
-    try {
-      const operadorPayload = getSessionPayload()
-      const data = await ds.startSession(parseInt(pickerEmpresa), parseInt(pickerCanal), operadorPayload)
-      const emp = empresas.find(e => e.id === parseInt(pickerEmpresa))
-      const can = allCanales.find(c => c.id === parseInt(pickerCanal))
+    const empresaId = parseInt(pickerEmpresa)
+    const canalId = parseInt(pickerCanal)
+    const operadorPayload = getSessionPayload()
+    const openSessionTab = (session, tarima) => {
       const tabId = ++tabCounter
       const tab = {
         ...newTabState(tabId),
-        session: data.sesion,
-        tarima: data.tarima_actual,
-        empresa: emp || null,
-        canal: can || null,
+        session,
+        tarima,
+        empresa: empresas.find(e => e.id === empresaId) || null,
+        canal: allCanales.find(c => c.id === canalId) || null,
       }
       setTabs(prev => [...prev, tab])
       setActiveTabId(tabId)
@@ -505,8 +520,27 @@ export default function Escaneo() {
       setShowAddTabModal(false)
       setPickerEmpresa('')
       setPickerCanal('')
+    }
+    // No connection: open the tab under temp ids and queue the session creation
+    const startOffline = () => {
+      const { session, tarima, createItem } = buildOfflineSession({ empresaId, canalId, operadorPayload })
+      useOfflineStore.getState().enqueueSessionCreate(createItem)
+      openSessionTab(session, tarima)
+      toast.info(t('scan.offlineSessionStarted'))
+    }
+    try {
+      if (shouldStartOffline(useOfflineStore.getState().status, null)) {
+        startOffline()
+        return
+      }
+      const data = await ds.startSession(empresaId, canalId, operadorPayload)
+      openSessionTab(data.sesion, data.tarima_actual)
       toast.success(t('scan.sessionStarted'))
     } catch (err) {
+      if (shouldStartOffline(useOfflineStore.getState().status, err)) {
+        startOffline()
+        return
+      }
       if (err.response?.status === 409 && err.response?.data?.code === 'MAX_ACTIVE_SESSIONS') {
         try {
           const activeData = await ds.getAllActiveSessions()
@@ -533,6 +567,7 @@ export default function Escaneo() {
   const handleEndSession = (tabId) => {
     const tab = tabs.find(t => t.tabId === tabId)
     if (!tab?.session) return
+    if (!requireServerSession(tab)) return
     setEndSessionModal({ tabId })
   }
 
@@ -542,6 +577,7 @@ export default function Escaneo() {
     setEndSessionModal(null)
     const tab = tabs.find(t => t.tabId === tabId)
     if (!tab?.session) return
+    if (!requireServerSession(tab)) return
     try {
       await ds.endSession(tab.session.id)
       removeTab(tabId)
@@ -628,7 +664,9 @@ export default function Escaneo() {
       setTimeout(() => updateTab(tabId, { flashType: null }), 500)
     }
 
-    if (useOfflineStore.getState().status === 'offline') {
+    // A session that only exists offline always queues, even if the connection
+    // came back before the sync created it on the server.
+    if (useOfflineStore.getState().status === 'offline' || isOfflineSessionId(tab.session?.id)) {
       queueOffline()
       return
     }
@@ -876,6 +914,7 @@ export default function Escaneo() {
     if (!tab) return
     const guia = tab.guias.find(g => g.id === guiaId)
     if (!guia) return
+    if (!requireServerSession(tab, guiaId)) return
     setDeleteGuiaModal({ tabId, guiaId, guiaCodigo: guia.codigo_guia, posicion: guia.posicion })
   }
 
@@ -886,6 +925,7 @@ export default function Escaneo() {
     setDeleteGuiaModal(null)
     const tab = tabs.find(t => t.tabId === tabId)
     if (!tab) return
+    if (!requireServerSession(tab, guiaId)) return
     try {
       await ds.deleteGuia(tab.session.id, guiaId)
       updateTab(tabId, {
@@ -903,6 +943,7 @@ export default function Escaneo() {
     setDeleteLastGuideModal(null)
     const tab = tabs.find(t => t.tabId === tabId)
     if (!tab) return
+    if (!requireServerSession(tab, guia.id)) return
     try {
       await ds.deleteGuia(tab.session.id, guia.id)
       updateTab(tabId, {
@@ -918,6 +959,7 @@ export default function Escaneo() {
     const tab = tabs.find(t => t.tabId === tabId)
     if (!tab) return
     if (!tab.session) { removeTab(tabId); return }
+    if (!requireServerSession(tab)) return
     const hasData = (tab.tarima?.cantidad_guias || 0) > 0
     if (!hasData) {
       // empty tarima → endSession auto-deletes empty tarimas on the backend
@@ -939,6 +981,7 @@ export default function Escaneo() {
   const handleCancelTarima = async () => {
     const tab = tabs.find(t => t.tabId === cancelTargetTabId)
     if (!tab || !cancelReason.trim()) { toast.warning(t('scan.cancelReasonRequired')); return }
+    if (!requireServerSession(tab)) return
     try {
       await api.post(`/DropScan/tarimas/${tab.tarima.id}/cancel`, { razon: cancelReason.trim() })
       toast.success(t('scan.palletCancelled'))
@@ -959,6 +1002,7 @@ export default function Escaneo() {
     setCompletionPrompt(null)
     const tab = tabs.find(t => t.tabId === tabId)
     if (!tab) return
+    if (!requireServerSession(tab)) return
     try { await ds.endSession(tab.session.id) } catch {}
     removeTab(tabId)
     qc.invalidateQueries({ queryKey: ['dropscan-today-history'] })
@@ -970,6 +1014,7 @@ export default function Escaneo() {
     setCompletionPrompt(null)
     const tab = tabs.find(t => t.tabId === tabId)
     if (!tab) return
+    if (!requireServerSession(tab)) return
     try { await ds.endSession(tab.session.id) } catch {}
     removeTab(tabId)
     qc.invalidateQueries({ queryKey: ['dropscan-today-history'] })
@@ -1170,7 +1215,7 @@ export default function Escaneo() {
               <span className="hidden sm:inline">{soundEnabled ? t('scan.sound') : t('scan.mute')}</span>
             </button>
             {tab && tab.tarima && (tab.tarima.cantidad_guias || 0) > 0 && (
-              <button onClick={() => setShowRecount(true)}
+              <button onClick={() => { if (requireServerSession(tab)) setShowRecount(true) }}
                 className="px-3 py-2 rounded-xl text-primary-600 bg-primary-50 hover:bg-primary-100 transition-all inline-flex items-center gap-2 text-sm font-semibold">
                 <RotateCcw className="w-4 h-4" />
                 <span className="hidden sm:inline">{t('recount.btnTitle')}</span>
@@ -1178,6 +1223,7 @@ export default function Escaneo() {
             )}
             {tab && (
               <button onClick={() => {
+                if (!requireServerSession(tab)) return
                 if ((tab.tarima?.cantidad_guias || 0) === 0) {
                   handleCloseTab(activeTabId)
                 } else {
@@ -1483,7 +1529,7 @@ export default function Escaneo() {
                                 </div>
                                 {/* Last guide: any user with write permission can delete via modal */}
                                 {i === 0 && canWrite('dropscan.escaneo') && (
-                                  <button onClick={() => setDeleteLastGuideModal({ tabId: activeTabId, guia: g })}
+                                  <button onClick={() => { if (requireServerSession(tab, g.id)) setDeleteLastGuideModal({ tabId: activeTabId, guia: g }) }}
                                     title="Eliminar última guía"
                                     className="p-2 rounded-xl hover:bg-danger-50 text-warm-300 hover:text-danger-500 transition-all">
                                     <Trash2 className="w-3.5 h-3.5" />

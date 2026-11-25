@@ -394,6 +394,8 @@ export default {
     'scan.guideDeleted': '面单已删除',
     'scan.sessionStarted': '会话已开始',
     'scan.sessionEnded': '会话已结束',
+    'scan.offlineSessionStarted': '已离线开始会话，网络恢复后将自动同步',
+    'scan.offlineRequiresConnection': '此操作需要网络连接，离线会话尚未同步',
     'scan.newScanSession': '新建扫描会话',
     'scan.starting': '启动中...',
     'scan.matchedWithGuide': '与第 {pos} 号面单重复',

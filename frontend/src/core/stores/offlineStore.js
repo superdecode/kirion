@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { remapQueueItems } from '../../modules/DropScan/utils/offlineSession'
 
 /**
  * Offline scan queue — buffers scans when the network is down.
@@ -46,6 +47,7 @@ export const useOfflineStore = create(
       enqueue: (sessionId, codigo_guia, tarimaId) => {
         const item = {
           id: Date.now() + Math.random(),
+          kind: 'scan',
           sessionId,
           codigo_guia,
           tarimaId,
@@ -53,6 +55,20 @@ export const useOfflineStore = create(
         }
         set((s) => ({ queue: [...s.queue, item] }))
         return item
+      },
+
+      /**
+       * Queues the creation of a session started offline. Item shape:
+       * { id, kind:'create_session', tempSessionId, empresa_id, canal_id, operadorPayload, tarimaTempId, timestamp }
+       */
+      enqueueSessionCreate: (item) => {
+        set((s) => ({ queue: [...s.queue, item] }))
+        return item
+      },
+
+      /** Rewrites queued scans of an offline session to the real server ids. */
+      remapQueuedSession: (ids) => {
+        set((s) => ({ queue: remapQueueItems(s.queue, ids) }))
       },
 
       /** Attaches a weight (kg) to a not-yet-synced scan. Returns false if it already synced. */
