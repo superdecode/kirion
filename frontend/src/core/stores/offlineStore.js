@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { remapQueueItems, resolveRemappedIds } from '../../modules/DropScan/utils/offlineSession'
+import { remapFolioQueueItems, resolveFolioItem } from '../../modules/Despacho/utils/offlineFolio'
 
 /**
  * Offline scan queue — buffers scans when the network is down.
@@ -106,12 +107,23 @@ export const useOfflineStore = create(
       /** @type {{ id: number, type: string, payload: object, ts: string }[]} */
       moduleQueue: [],
 
+      // A late Despacho scan may still carry the temp id of an already-synced folio
       enqueueModule: (item) =>
         set((s) => ({
           moduleQueue: [
             ...s.moduleQueue,
-            { id: Date.now() + Math.random(), ts: new Date().toISOString(), ...item },
+            resolveFolioItem({ id: Date.now() + Math.random(), ts: new Date().toISOString(), ...item }, s.folioRemaps),
           ],
+        })),
+
+      /** tempFolioId -> { folioId, folio_numero } of offline folios already created on the server */
+      folioRemaps: {},
+
+      /** Rewrites queued Despacho scans of an offline folio to the real folio id. */
+      remapQueuedFolio: ({ tempFolioId, folioId, folio_numero }) =>
+        set((s) => ({
+          moduleQueue: remapFolioQueueItems(s.moduleQueue, tempFolioId, folioId),
+          folioRemaps: { ...s.folioRemaps, [tempFolioId]: { folioId, folio_numero: folio_numero ?? null } },
         })),
 
       dequeueModule: (id) =>
@@ -143,7 +155,7 @@ export const useOfflineStore = create(
     }),
     {
       name: 'wms-offline-queue',
-      partialize: (s) => ({ queue: s.queue, moduleQueue: s.moduleQueue, manualOffline: s.manualOffline, sessionRemaps: s.sessionRemaps }),
+      partialize: (s) => ({ queue: s.queue, moduleQueue: s.moduleQueue, manualOffline: s.manualOffline, sessionRemaps: s.sessionRemaps, folioRemaps: s.folioRemaps }),
       onRehydrateStorage: () => (state) => {
         if (state?.manualOffline) {
           state.status = 'offline'

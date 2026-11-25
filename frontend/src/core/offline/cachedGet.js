@@ -69,3 +69,14 @@ export async function readSnapshot(key) {
   const snap = await readRaw(key);
   return snap ? snap.data : undefined;
 }
+
+/**
+ * Stores data under a snapshot key in the same envelope cachedGet writes, for
+ * records created locally (no fetch). Write failures are rethrown.
+ * @param {string} key
+ * @param {unknown} data
+ * @returns {Promise<void>}
+ */
+export async function writeSnapshot(key, data) {
+  await kvSet(`${SNAP_PREFIX}${key}`, { data, fetchedAt: Date.now() });
+}

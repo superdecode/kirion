@@ -2,7 +2,8 @@ import api from './api'
 import { useOfflineStore } from '../stores/offlineStore'
 import { addScanEvent } from '../../modules/Surtido/services/surtidoService'
 import { saveInventorySession } from '../../modules/Inventario/services/inventarioService'
-import { addOrderScan, addFolioScan } from '../../modules/Despacho/services/despachoService'
+import { addOrderScan, addFolioScan, createFolioRemote } from '../../modules/Despacho/services/despachoService'
+import { FOLIO_SCAN_TYPES, isOfflineFolioId, resolveFolioItem } from '../../modules/Despacho/utils/offlineFolio'
 import { scanCode, relocateScanEvents } from '../../modules/Recepcion/services/recepcionService'
 import { commitPickBatch } from '../../modules/Surtido/services/surtidoService'
 import { startSession, updateGuiaPeso } from '../../modules/DropScan/services/dropscanService'
@@ -203,8 +204,51 @@ export async function syncOfflineQueue() {
 
 let moduleSyncInProgress = false
 
+const isFolioCreate = (item) => item.type === 'despacho_create_folio'
+
+function emitFolioRemap(detail) {
+  if (typeof window === 'undefined') return
+  window.dispatchEvent(new CustomEvent('despacho:folio-remap', { detail }))
+}
+
+const folioScanLabel = (item) => item.payload?.body?.codigo_caja || item.payload?.codigo_caja || item.type
+
+/** Creates a folio started offline and points its queued scans at the real id. */
+async function syncFolioCreate(store, item) {
+  const { tempFolioId, body } = item.payload
+  const data = await createFolioRemote(body)
+  const folio = data?.folio
+  if (folio?.id == null) throw new Error('respuesta sin folio')
+  store.remapQueuedFolio({ tempFolioId, folioId: folio.id, folio_numero: folio.folio_numero })
+  emitFolioRemap({ tempFolioId, folio })
+}
+
+/**
+ * Reads the live module item (folio ids may have been remapped after the
+ * snapshot) and decides whether it can be replayed. A Despacho scan that still
+ * carries a temp folio id is never posted: it waits for its create, or is dropped
+ * with a named error when the create was rejected or is gone.
+ * @returns {{ item: object | null, error?: string }}
+ */
+function liveModuleItem(id, rejectedFolios) {
+  const state = useOfflineStore.getState()
+  const raw = state.moduleQueue.find((i) => i.id === id)
+  if (!raw) return { item: null }
+  const item = resolveFolioItem(raw, state.folioRemaps)
+  if (!FOLIO_SCAN_TYPES.includes(item.type) || !isOfflineFolioId(item.payload?.folioId)) return { item }
+
+  const tempFolioId = item.payload.folioId
+  if (rejectedFolios.has(tempFolioId)) {
+    return { item, error: `${folioScanLabel(item)}: no se pudo crear el folio offline (${rejectedFolios.get(tempFolioId)}) (omitido)` }
+  }
+  if (state.moduleQueue.some((i) => isFolioCreate(i) && i.payload?.tempFolioId === tempFolioId)) return { item: null }
+  return { item, error: `${folioScanLabel(item)}: folio offline sin crear (omitido)` }
+}
+
 /**
  * Replays queued offline events for Surtido, Inventario, and Despacho modules.
+ * Folios created offline (`despacho_create_folio`) are created in queue order;
+ * their scans are then replayed with the real folio id.
  * Returns { synced, failed, errors }.
  */
 export async function syncModuleQueue() {
@@ -216,11 +260,23 @@ export async function syncModuleQueue() {
   let synced = 0
   let failed = 0
   const errors = []
+  // tempFolioId -> reason the server rejected its create
+  const rejectedFolios = new Map()
 
   try {
-    for (const item of [...store.moduleQueue]) {
+    for (const { id } of [...store.moduleQueue]) {
+      const { item, error } = liveModuleItem(id, rejectedFolios)
+      if (!item) continue
+      if (error) {
+        store.dequeueModule(item.id)
+        failed++
+        errors.push(error)
+        continue
+      }
       try {
-        if (item.type === 'surtido_event') {
+        if (isFolioCreate(item)) {
+          await syncFolioCreate(store, item)
+        } else if (item.type === 'surtido_event') {
           await addScanEvent(item.payload)
         } else if (item.type === 'inventario_session') {
           await saveInventorySession(item.payload)
@@ -253,6 +309,7 @@ export async function syncModuleQueue() {
         const msg = err.response?.data?.error || err.message
         // 4xx client errors (except 401/429): item is unrecoverable, discard it and report it
         if (isPermanentRejection(status)) {
+          if (isFolioCreate(item)) rejectedFolios.set(item.payload.tempFolioId, msg)
           store.dequeueModule(item.id)
           failed++
           errors.push(`${item.type}: descartado (${msg})`)

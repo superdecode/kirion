@@ -20,7 +20,7 @@ vi.mock('../../modules/DropScan/services/dropscanService', () => ({
 }))
 vi.mock('../../modules/Surtido/services/surtidoService', () => ({ addScanEvent: vi.fn(), commitPickBatch: vi.fn() }))
 vi.mock('../../modules/Inventario/services/inventarioService', () => ({ saveInventorySession: vi.fn() }))
-vi.mock('../../modules/Despacho/services/despachoService', () => ({ addOrderScan: vi.fn(), addFolioScan: vi.fn() }))
+vi.mock('../../modules/Despacho/services/despachoService', () => ({ addOrderScan: vi.fn(), addFolioScan: vi.fn(), createFolioRemote: vi.fn() }))
 vi.mock('../../modules/Recepcion/services/recepcionService', () => ({ scanCode: vi.fn(), relocateScanEvents: vi.fn() }))
 
 import api from './api'

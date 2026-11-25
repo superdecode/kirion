@@ -6,7 +6,7 @@ import Modal from '../../../core/components/common/Modal'
 import CatalogEmptyHint from '../../../core/components/common/CatalogEmptyHint'
 import { useToastStore } from '../../../core/stores/toastStore'
 import { useI18nStore } from '../../../core/stores/i18nStore'
-import { getFolios, createFolio, addOrder, cancelDispatchOrder } from '../services/despachoService'
+import { getFolios, createFolioRemote, addOrder, cancelDispatchOrder } from '../services/despachoService'
 import { fmtDate } from '../../../core/utils/dateFormat'
 import { getOrderDateTimeRaw } from '../utils/orderDate'
 
@@ -101,7 +101,8 @@ export default function DispatchQuantityModal({ isOpen, onClose, order, conducto
       let folioId = selectedFolioId
 
       if (createNew) {
-        const created = await createFolio({ conductor_id: newConductorId, unidad_id: newUnidadId })
+        // Online-only: the order is attached right after, which needs the real folio id
+        const created = await createFolioRemote({ conductor_id: newConductorId, unidad_id: newUnidadId })
         folioId = created.folio.id
       }
 

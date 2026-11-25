@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { describe, it, expect } from 'vitest';
-import { cachedGet, getSnapshotMeta, readSnapshot } from './cachedGet.js';
+import { cachedGet, getSnapshotMeta, readSnapshot, writeSnapshot } from './cachedGet.js';
 import { kvGet } from './kvStore.js';
 
 const networkError = () => Object.assign(new Error('Network Error'), { code: 'ERR_NETWORK' });
@@ -60,5 +60,13 @@ describe('cachedGet', () => {
     const meta = await getSnapshotMeta('meta');
     expect(typeof meta.fetchedAt).toBe('number');
     expect(await readSnapshot('meta')).toEqual({ z: 1 });
+  });
+
+  it('writeSnapshot stores data that readSnapshot and the network fallback return', async () => {
+    await writeSnapshot('local', { id: 'offline-f-1' });
+    expect(await readSnapshot('local')).toEqual({ id: 'offline-f-1' });
+    expect(typeof (await getSnapshotMeta('local')).fetchedAt).toBe('number');
+    const out = await cachedGet('local', async () => { throw networkError(); });
+    expect(out).toEqual({ id: 'offline-f-1' });
   });
 });
