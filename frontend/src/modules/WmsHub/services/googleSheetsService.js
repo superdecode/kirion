@@ -489,7 +489,8 @@ function isSameDayAsNow(ts) {
 }
 
 // ── Load and cache (two-phase: fast partial → background full) ─────────────
-async function loadSheet(type, forceRefresh = false) {
+// strict: never fall back to stale in-memory or persisted rows; rethrow the failure.
+async function loadSheet(type, forceRefresh = false, strict = false) {
   const entry = cache[type]
   const now = Date.now()
   const requiresFullDataset = type === 'inventory'
@@ -530,6 +531,7 @@ async function loadSheet(type, forceRefresh = false) {
     notifySheetCache(type)
     return rows
   } catch (err) {
+    if (strict) throw err
     if (entry.data) return entry.data // in-memory stale fallback (loaded earlier this tab)
     // loadSheetUrls() itself needs the network, so a cold offline reload never even
     // reaches fetchSheetAsCSV — fall back to the persisted rows from the last
@@ -616,7 +618,10 @@ export async function getOutboundList(opts = {}) {
     }
   }
 
-  const rows = await loadSheet('outbound')
+  // forceFresh: full dataset straight from the network (no stale fallback), persisted.
+  const rows = opts?.forceFresh
+    ? await loadSheet('outbound', true, true)
+    : await loadSheet('outbound')
   const [headerRow, ...dataRows] = rows
   const map = buildHeaderMap(headerRow, OUTBOUND_ALIASES)
 

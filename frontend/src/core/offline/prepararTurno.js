@@ -8,6 +8,7 @@ import {
 } from '../../modules/Surtido/services/surtidoService';
 
 const TURNO_META_KEY = 'turno-meta';
+const LAST_ATTEMPT_KEY = 'turno-last-attempt';
 const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
 const OPEN_FOLIO_STATES = ['borrador', 'en_proceso'];
 
@@ -43,7 +44,8 @@ const STEPS = [
 
 /**
  * Downloads everything needed to work offline for a shift. Each step is
- * independent; failures are reported, never thrown.
+ * independent; failures are reported, never thrown. The returned fetchedAt is the
+ * attempt time; `snap:turno-meta` only advances when every step succeeded.
  * @param {(step: string) => void} [onProgress]
  * @returns {Promise<{ ok: string[], failed: { step: string, error: string }[], fetchedAt: number }>}
  */
@@ -71,7 +73,12 @@ export async function prepararTurno(onProgress) {
 
   const fetchedAt = Date.now();
   try {
-    await kvSet(`snap:${TURNO_META_KEY}`, { data: { fetchedAt, ok, failed }, fetchedAt });
+    // Readiness only advances on a fully successful run; a failed run keeps the
+    // previous good timestamp and records the attempt separately.
+    if (failed.length === 0) {
+      await kvSet(`snap:${TURNO_META_KEY}`, { data: { fetchedAt, ok, failed }, fetchedAt });
+    }
+    await kvSet(`snap:${LAST_ATTEMPT_KEY}`, { data: { attemptedAt: fetchedAt, ok, failed }, fetchedAt });
   } catch {
     // Meta write failure must not hide the result.
   }

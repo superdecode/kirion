@@ -32,6 +32,7 @@ function mockApi(overrides = {}) {
 
 beforeEach(async () => {
   await kvDel('snap:turno-meta');
+  await kvDel('snap:turno-last-attempt');
   vi.resetAllMocks();
   mockApi();
   surtido.getOutboundList.mockResolvedValue({ success: true });
@@ -88,6 +89,30 @@ describe('prepararTurno', () => {
     const res = await prepararTurno();
     expect(res.failed.map((f) => f.step)).toEqual(['despacho:folio:2']);
     expect(res.ok).toContain('despacho:folio:1');
+  });
+});
+
+describe('prepararTurno meta on failure', () => {
+  it('keeps the previous good meta when a run has failures', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+    const good = await prepararTurno();
+    vi.setSystemTime(good.fetchedAt + HOUR);
+    surtido.getManualEntryReasons.mockRejectedValue(new Error('down'));
+    const bad = await prepararTurno();
+    expect(bad.failed.length).toBe(1);
+    expect(await getTurnoStatus()).toEqual({ fetchedAt: good.fetchedAt, stale: false });
+    expect(await readSnapshot('turno-last-attempt')).toMatchObject({ attemptedAt: bad.fetchedAt });
+  });
+
+  it('stays never-prepared when the first run fails entirely', async () => {
+    api.get.mockRejectedValue(new Error('x'));
+    surtido.getOutboundList.mockRejectedValue(new Error('x'));
+    surtido.getManualEntryReasons.mockRejectedValue(new Error('x'));
+    surtido.getOrderTracking.mockRejectedValue(new Error('x'));
+    const res = await prepararTurno();
+    expect(res.ok).toEqual([]);
+    expect(await getTurnoStatus()).toEqual({ fetchedAt: null, stale: true });
   });
 });
 
