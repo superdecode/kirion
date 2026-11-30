@@ -32,7 +32,7 @@ if (typeof globalThis === 'undefined') {
   window.globalThis = window
 }
 
-const APP_VERSION = '2026-07-11-v20'
+const APP_VERSION = '2026-11-24-v21'
 const APP_VERSION_KEY = 'kirion-app-version'
 const EXTENSION_ASYNC_RESPONSE_ERROR =
   'A listener indicated an asynchronous response by returning true, but the message channel closed before a response was received'
@@ -40,6 +40,8 @@ const EXTENSION_ASYNC_RESPONSE_ERROR =
 async function resetStaleClientState() {
   try {
     const isDev = import.meta.env.DEV
+    // Unregistering the service worker or reloading without a network would leave the app unusable.
+    if (!navigator.onLine) return
     const storedVersion = localStorage.getItem(APP_VERSION_KEY)
     if (!isDev && storedVersion === APP_VERSION) return
 
