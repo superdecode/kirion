@@ -194,9 +194,14 @@ export async function syncOfflineQueue() {
       }
     }
   } finally {
-    endSync(store)
-    if (errors.length > 0) store.setSyncError(errors.join('; '))
+    // The in-progress flag must clear even if a store update below throws.
     syncInProgress = false
+    try {
+      endSync(store)
+      if (errors.length > 0) store.setSyncError(errors.join('; '))
+    } catch (finalizeErr) {
+      console.error('offline sync finalize failed', finalizeErr?.message)
+    }
   }
 
   return { synced, failed, skipped, errors }

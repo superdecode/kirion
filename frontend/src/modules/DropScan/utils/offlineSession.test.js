@@ -6,6 +6,9 @@ import {
   remapQueueItems,
   applySessionRemap,
   resolveRemappedIds,
+  saveOfflineTabs,
+  loadOfflineTabs,
+  OFFLINE_TABS_KEY,
 } from './offlineSession'
 
 describe('isOfflineSessionId', () => {
@@ -119,5 +122,42 @@ describe('resolveRemappedIds', () => {
     expect(resolveRemappedIds('offline-2', 'offline-t-2', remaps)).toEqual({ sessionId: 'offline-2', tarimaId: 'offline-t-2' })
     expect(resolveRemappedIds(9, 10, remaps)).toEqual({ sessionId: 9, tarimaId: 10 })
     expect(resolveRemappedIds(9, 10, undefined)).toEqual({ sessionId: 9, tarimaId: 10 })
+  })
+})
+
+describe('offline tab persistence', () => {
+  const makeStorage = () => {
+    const data = {}
+    return {
+      getItem: (k) => (k in data ? data[k] : null),
+      setItem: (k, v) => { data[k] = String(v) },
+      removeItem: (k) => { delete data[k] },
+    }
+  }
+  const offlineTab = { tabId: 1, session: { id: 'offline-1' }, isScanning: true, scanInput: 'x' }
+  const serverTab = { tabId: 2, session: { id: 7 } }
+
+  it('saves only offline tabs with transient flags reset', () => {
+    const storage = makeStorage()
+    saveOfflineTabs(storage, [offlineTab, serverTab])
+    const loaded = loadOfflineTabs(storage)
+    expect(loaded).toHaveLength(1)
+    expect(loaded[0]).toMatchObject({ session: { id: 'offline-1' }, isScanning: false, scanInput: '' })
+    expect(offlineTab.isScanning).toBe(true)
+  })
+
+  it('clears the key when no offline tab remains', () => {
+    const storage = makeStorage()
+    saveOfflineTabs(storage, [offlineTab])
+    saveOfflineTabs(storage, [serverTab])
+    expect(storage.getItem(OFFLINE_TABS_KEY)).toBeNull()
+  })
+
+  it('drops tabs already created on the server and tolerates bad json', () => {
+    const storage = makeStorage()
+    saveOfflineTabs(storage, [offlineTab])
+    expect(loadOfflineTabs(storage, { 'offline-1': { sessionId: 9 } })).toEqual([])
+    storage.setItem(OFFLINE_TABS_KEY, '{bad')
+    expect(loadOfflineTabs(storage)).toEqual([])
   })
 })

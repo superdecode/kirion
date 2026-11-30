@@ -121,3 +121,48 @@ export function applySessionRemap(tabs, { tempSessionId, sesion, tarima }) {
     }
   })
 }
+
+export const OFFLINE_TABS_KEY = 'dropscan-offline-tabs'
+
+/**
+ * Tabs whose session only exists offline, reduced to serializable state.
+ * @param {object[]} tabs
+ * @returns {object[]}
+ */
+export function pickOfflineTabs(tabs) {
+  return tabs
+    .filter((tab) => isOfflineSessionId(tab.session?.id))
+    .map((tab) => ({ ...tab, isScanning: false, isStarting: false, scanInput: '' }))
+}
+
+/**
+ * Writes the offline tabs, or clears the key when none remain.
+ * @param {Storage} storage
+ * @param {object[]} tabs
+ */
+export function saveOfflineTabs(storage, tabs) {
+  try {
+    const offlineTabs = pickOfflineTabs(tabs)
+    if (offlineTabs.length === 0) storage.removeItem(OFFLINE_TABS_KEY)
+    else storage.setItem(OFFLINE_TABS_KEY, JSON.stringify(offlineTabs))
+  } catch {
+    // Storage full or blocked: the queue still holds the scans, only the tab is lost.
+  }
+}
+
+/**
+ * Reads persisted offline tabs. Tabs whose session was already created on the
+ * server (present in `sessionRemaps`) are dropped: the server restore returns them.
+ * @param {Storage} storage
+ * @param {Record<string, unknown>} [sessionRemaps]
+ * @returns {object[]}
+ */
+export function loadOfflineTabs(storage, sessionRemaps = {}) {
+  try {
+    const parsed = JSON.parse(storage.getItem(OFFLINE_TABS_KEY) || '[]')
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter((tab) => isOfflineSessionId(tab?.session?.id) && !sessionRemaps[tab.session.id])
+  } catch {
+    return []
+  }
+}

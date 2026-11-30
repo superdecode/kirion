@@ -22,7 +22,7 @@ import {
   Download, Edit3, Lock, ShieldAlert, Timer, Zap
 } from 'lucide-react'
 import { scoreTrackingCode } from '../utils/trackingValidator'
-import { buildOfflineSession, shouldStartOffline, isOfflineSessionId, applySessionRemap } from '../utils/offlineSession'
+import { buildOfflineSession, shouldStartOffline, isOfflineSessionId, applySessionRemap, saveOfflineTabs, loadOfflineTabs } from '../utils/offlineSession'
 import { useOfflineStore } from '../../../core/stores/offlineStore'
 import { syncModuleQueue } from '../../../core/services/offlineSync'
 import { saveGuiaPeso, isPesoQueued } from '../services/pesoClient'
@@ -143,8 +143,10 @@ let tabCounter = 0
 
 /* ═══════════════════════════════════════════════════════ */
 export default function Escaneo() {
-  const [tabs, setTabs] = useState([])                   // array of tab states
-  const [activeTabId, setActiveTabId] = useState(null)   // which tab is focused
+  // Tabs of sessions started offline survive a reload until their sync creates them
+  const [tabs, setTabs] = useState(() => loadOfflineTabs(localStorage, useOfflineStore.getState().sessionRemaps)
+    .map((tab) => ({ ...tab, tabId: ++tabCounter })))  // array of tab states
+  const [activeTabId, setActiveTabId] = useState(() => (tabs.length > 0 ? tabs[0].tabId : null)) // which tab is focused
   const [showOperadorAuth, setShowOperadorAuth] = useState(false) // operator auth before session
   const [showStartModal, setShowStartModal] = useState(false) // first session start
   const [showAddTabModal, setShowAddTabModal] = useState(false) // add new tab
@@ -427,6 +429,8 @@ export default function Escaneo() {
       return next
     })
   }, [activeTabId])
+
+  useEffect(() => { saveOfflineTabs(localStorage, tabs) }, [tabs])
 
   /* Sessions started offline get their real ids once the sync creates them */
   useEffect(() => {

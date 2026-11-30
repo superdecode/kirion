@@ -36,6 +36,12 @@ export default function ConnectionBanner() {
     if (totalFailed > 0) {
       useToastStore.getState().error(`${totalFailed} ${t('inventario.escaneo.scans_label')} - ${t('toast.error')}`)
     }
+    // Named reasons (rejected folio, dead session, ...) so the operator knows what was dropped
+    const named = [...(r1.errors || []), ...(r2.errors || [])]
+    if (named.length > 0) {
+      const extra = named.length > 3 ? ` (+${named.length - 3})` : ''
+      useToastStore.getState().error(`${named.slice(0, 3).join(' | ')}${extra}`)
+    }
     // Distinct from totalFailed: these items were not merely retried, they were
     // permanently rejected (e.g. the session they belonged to was closed in the
     // meantime) and are gone from the queue for good — must never pass silently.
@@ -97,11 +103,11 @@ export default function ConnectionBanner() {
             ) : (
               <PlugZap className="w-3.5 h-3.5 shrink-0" />
             )}
-            <span className="truncate flex-1 min-w-0">
+            <span className="truncate flex-1 min-w-0" title={syncError || undefined}>
               {status === 'offline'
                 ? (manualOffline ? t('connection.manualOffline') : t('connection.offline'))
                 : degraded ? t('connection.degraded')
-                : syncError ? t('connection.syncError')
+                : syncError ? `${t('connection.syncError')}${syncError}`
                 : t('connection.restored')}
               {queueLen > 0 && ` · ${queueLen} ${t('connection.pending')}`}
             </span>
