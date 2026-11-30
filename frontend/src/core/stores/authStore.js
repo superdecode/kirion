@@ -3,6 +3,7 @@ import { persist } from 'zustand/middleware'
 import api, { setBackendStatusCallback, setUnauthorizedCallback, setGetTokenCallback } from '../services/api.js'
 import { mockLogin, mockAuthMe } from '../services/mockAuth.js'
 import { setTimezone } from '../utils/dateFormat.js'
+import { clearSnapshots } from '../offline/clearSnapshots.js'
 
 /**
  * Permission resolution for 5-level system (action-verb names):
@@ -225,6 +226,7 @@ export const useAuthStore = create(
         } catch (_e) { /* ignore — token may already be expired */ }
         set({ user: null, token: null, isAuthenticated: false, enabledModules: [] })
         clearPersistedAuth()
+        await clearSnapshots()
       },
 
       refreshUser: async () => {
