@@ -1,6 +1,7 @@
 import axios from 'axios'
 import { useOfflineStore } from '../stores/offlineStore'
 import { captureApiError } from './errorTelemetry'
+import { recordNetworkFailure, recordNetworkSuccess, UNSTABLE_REASON } from '../offline/connectionMonitor'
 
 function buildSameOriginApiUrl(pathname = '/api') {
   const normalizedPath = pathname.startsWith('/') ? pathname : `/${pathname}`
@@ -130,6 +131,7 @@ api.interceptors.response.use(
       backendUnavailableUntil = 0
       _onBackendStatus?.(true)
     }
+    recordNetworkSuccess()
     useOfflineStore.getState().clearConnectionIssue()
     return response
   },
@@ -181,6 +183,13 @@ api.interceptors.response.use(
     }
 
     captureApiError(errorToReport)
+
+    // A server answer proves the link works; only answer-less failures count toward "unstable".
+    if (error.response) {
+      recordNetworkSuccess()
+    } else if (isNetworkFailure && recordNetworkFailure() && useOfflineStore.getState().status === 'online') {
+      useOfflineStore.getState().setOffline(UNSTABLE_REASON)
+    }
 
     if ((isNetworkFailure || isServiceUnavailable) && !shouldSkipBackendCooldown(error.config)) {
       backendUnavailableUntil = Date.now() + BACKEND_COOLDOWN_MS

@@ -897,6 +897,7 @@ function QuickSearchModal({ isOpen, onClose, onValidate }) {
     queryFn: getOrderTracking,
     staleTime: 60000,
     enabled: isOpen,
+    networkMode: 'always',
   })
 
   useEffect(() => {
@@ -1468,6 +1469,7 @@ const { data: reasonsData } = useQuery({
     queryKey: ['wms-manual-entry-reasons'],
     queryFn: getManualEntryReasons,
     staleTime: STALE.CATALOG,
+    networkMode: 'always',
   })
   // Single source of truth for "is this order already validated": the unpaginated
   // pick_order_tracking + pick_sessions-stats view (see QuickSearchModal above for why the old

@@ -56,6 +56,17 @@ export default function ConnectionBanner() {
     }
   }, [status, handleSync])
 
+  // A DropScan session created offline got its real id: scans queued under the
+  // temp id were rewritten, so replay the module queue once more.
+  useEffect(() => {
+    const onRemap = () => {
+      const s = useOfflineStore.getState()
+      if (s.status === 'online' && !s.syncing && s.moduleQueue.length > 0) syncModuleQueue()
+    }
+    window.addEventListener('dropscan:session-remap', onRemap)
+    return () => window.removeEventListener('dropscan:session-remap', onRemap)
+  }, [])
+
   const showBanner = status === 'offline' || degraded || queueLen > 0 || syncError
 
   return (
