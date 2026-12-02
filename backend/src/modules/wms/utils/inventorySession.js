@@ -1,4 +1,4 @@
-import crypto from 'crypto'
+import { tenantLockKey } from '../../../shared/utils/tenantLock.js'
 import { getToday, CDMX_TZ } from '../../../shared/utils/dateUtils.js'
 import { normalizeScanCode } from '../../../shared/utils/codeNormalization.js'
 import { normalizeOptionalText } from './pickBoxes.js'
@@ -12,11 +12,8 @@ import { normalizeOptionalText } from './pickBoxes.js'
 
 export const INV_SCAN_STATUSES = new Set(['ok', 'blocked', 'nowms'])
 
-export function tenantLockKey(tenantId, suffix = '') {
-  const buf = crypto.createHash('sha256').update(`${tenantId}:${suffix}`).digest()
-  const val = buf.readBigUInt64BE(0) & BigInt('0x7FFFFFFFFFFFFFFF')
-  return val.toString()
-}
+// Vive en shared/utils/tenantLock.js; se reexporta para quien ya la importa de aqui.
+export { tenantLockKey }
 
 export function dateKeyInTZ(value, tz = CDMX_TZ) {
   const date = new Date(value || Date.now())

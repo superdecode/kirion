@@ -288,7 +288,10 @@ describe('commitInventoryImport', () => {
     const res = makeRes()
     await commitInventoryImport(req, res)
     expect(callsWith(store, 'INSERT INTO inv_sessions')).toEqual([])
-    expect(res.body.data.rejected[0].errors).toEqual([{ row: 2, field: 'codigo', code: 'ALREADY_REGISTERED' }])
+    expect(res.body.data.rejected[0].errors).toEqual([
+      { row: 1, field: null, code: 'GROUP_REJECTED' },
+      { row: 2, field: 'codigo', code: 'ALREADY_REGISTERED' },
+    ])
     expect(res.body.data.rejected[0].rowNumbers).toEqual([1, 2])
   })
 

@@ -2,6 +2,7 @@ import { Router } from 'express'
 import { authenticateToken, loadFullUser, auditLog } from '../../../shared/middleware/auth.js'
 import { requirePermission } from '../../../shared/middleware/permissions.js'
 import { dateInTZ } from '../../../shared/utils/dateUtils.js'
+import { importFilterClauses } from '../utils/tarimasImportFilters.js'
 import { query, UUID_RE, isDatabaseUnavailableError } from '../../../config/database.js'
 
 const router = Router()
@@ -82,6 +83,11 @@ router.get('/',
         params.push(`%${codigo_guia.trim()}%`)
       }
 
+      const imported = importFilterClauses(req.query, paramCount + 1)
+      where.push(...imported.clauses)
+      params.push(...imported.params)
+      paramCount += imported.params.length
+
       const whereClause = 'WHERE ' + where.join(' AND ')
 
       // Count total
@@ -98,7 +104,7 @@ router.get('/',
       params.push(offset)
 
       const result = await req.tQuery(
-        `SELECT t.id, t.codigo, t.estado, t.cantidad_guias,
+        `SELECT t.id, t.codigo, t.estado, t.cantidad_guias, t.import_batch_id, t.import_reference,
                 t.fecha_inicio, t.fecha_cierre, t.tiempo_armado_segundos,
                 e.nombre as empresa_nombre, e.codigo as empresa_codigo,
                 c.nombre as canal_nombre, c.codigo as canal_codigo,
@@ -117,8 +123,8 @@ router.get('/',
          JOIN usuarios u ON t.operador_id = u.id
          LEFT JOIN LATERAL (
            SELECT usuario_operador, usuario_interno_id FROM sesiones_escaneo
-           WHERE tarima_actual_id = t.id
-              OR (operador_id = t.operador_id AND empresa_id = t.empresa_id AND canal_id = t.canal_id AND ${dateInTZ('fecha_inicio', tz)} = ${dateInTZ('t.fecha_inicio', tz)})
+           WHERE t.import_batch_id IS NULL AND (tarima_actual_id = t.id
+              OR (operador_id = t.operador_id AND empresa_id = t.empresa_id AND canal_id = t.canal_id AND ${dateInTZ('fecha_inicio', tz)} = ${dateInTZ('t.fecha_inicio', tz)}))
            ORDER BY (tarima_actual_id = t.id) DESC, fecha_inicio DESC
            LIMIT 1
          ) s ON true
@@ -172,8 +178,8 @@ router.get('/:id',
          JOIN usuarios u ON t.operador_id = u.id
          LEFT JOIN LATERAL (
            SELECT usuario_operador, usuario_interno_id FROM sesiones_escaneo
-           WHERE tarima_actual_id = t.id
-              OR (operador_id = t.operador_id AND empresa_id = t.empresa_id AND canal_id = t.canal_id AND ${dateInTZ('fecha_inicio', tz)} = ${dateInTZ('t.fecha_inicio', tz)})
+           WHERE t.import_batch_id IS NULL AND (tarima_actual_id = t.id
+              OR (operador_id = t.operador_id AND empresa_id = t.empresa_id AND canal_id = t.canal_id AND ${dateInTZ('fecha_inicio', tz)} = ${dateInTZ('t.fecha_inicio', tz)}))
            ORDER BY (tarima_actual_id = t.id) DESC, fecha_inicio DESC
            LIMIT 1
          ) s ON true
@@ -255,8 +261,8 @@ router.post('/export-detail',
            JOIN usuarios u ON t.operador_id = u.id
            LEFT JOIN LATERAL (
              SELECT usuario_operador, usuario_interno_id FROM sesiones_escaneo
-             WHERE tarima_actual_id = t.id
-                OR (operador_id = t.operador_id AND empresa_id = t.empresa_id AND canal_id = t.canal_id AND ${dateInTZ('fecha_inicio', tz)} = ${dateInTZ('t.fecha_inicio', tz)})
+             WHERE t.import_batch_id IS NULL AND (tarima_actual_id = t.id
+                OR (operador_id = t.operador_id AND empresa_id = t.empresa_id AND canal_id = t.canal_id AND ${dateInTZ('fecha_inicio', tz)} = ${dateInTZ('t.fecha_inicio', tz)}))
              ORDER BY (tarima_actual_id = t.id) DESC, fecha_inicio DESC
              LIMIT 1
            ) s ON true
@@ -470,9 +476,11 @@ router.post('/:tarimaId/guias',
   async (req, res) => {
     try {
       const { tarimaId } = req.params
-      const { codigo_guia, peso_kg } = req.body
+      const { peso_kg } = req.body
 
-      if (!codigo_guia || typeof codigo_guia !== 'string') {
+      // Mismo formato que la captura (trim + mayusculas), para que las comparaciones coincidan.
+      const codigo_guia = typeof req.body.codigo_guia === 'string' ? req.body.codigo_guia.trim().toUpperCase() : ''
+      if (!codigo_guia) {
         return res.status(400).json({ error: 'codigo_guia requerido' })
       }
       const pesoVal = peso_kg != null ? parseFloat(peso_kg) : null

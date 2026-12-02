@@ -46,6 +46,7 @@ import devUtilsRoutes from './modules/devoluciones/routes/utils.routes.js'
 
 // WMS Hub module routes
 import wmsHubRoutes from './modules/wms/routes/wms.routes.js'
+import dropscanImportRoutes from './modules/dropscan/routes/dropscanImport.routes.js'
 import inventoryImportRoutes from './modules/wms/routes/inventoryImport.routes.js'
 
 // Anormalidades module routes
@@ -234,6 +235,8 @@ app.use('/api/wms', tenantContext, tenantDB, requireActiveTenant, wmsRoutes)
 
 // DropScan — require dropscan module access
 app.use('/api/dropscan', tenantContext, tenantDB, moduleGuard('dropscan'), scanRoutes)
+// Importacion antes de las rutas con /:id de tarimas, para que no la capturen.
+app.use('/api/dropscan/tarimas/import', tenantContext, tenantDB, moduleGuard('dropscan'), dropscanImportRoutes)
 app.use('/api/dropscan/tarimas', tenantContext, tenantDB, moduleGuard('dropscan'), tarimasRoutes)
 app.use('/api/dropscan/historial', tenantContext, tenantDB, moduleGuard('dropscan'), tarimasRoutes)
 app.use('/api/dropscan/dashboard', tenantContext, tenantDB, moduleGuard('dropscan'), dashboardRoutes)

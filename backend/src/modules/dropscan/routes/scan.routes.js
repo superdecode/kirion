@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import { authenticateToken, loadFullUser } from '../../../shared/middleware/auth.js'
 import { requirePermission } from '../../../shared/middleware/permissions.js'
-import { getTodayMX } from '../../../shared/utils/dateUtils.js'
+import { insertTarimaWithCode } from '../utils/tarimaInsert.js'
 import { isDatabaseUnavailableError } from '../../../config/database.js'
 import { parsePeso, saveGuiaPeso, pesoErrorResponse } from '../utils/peso.js'
 
@@ -40,20 +40,6 @@ router.get('/guide-usage',
     }
   }
 )
-
-// Helper: generate a tenant-scoped tarima code.
-// Runs inside an existing transaction client so the SELECT and subsequent INSERT are atomic.
-async function generateTarimaCodigo(client, tenantId) {
-  const today = getTodayMX().replace(/-/g, '')
-  const prefix = `TAR-${today}-`
-  const maxRes = await client.query(
-    `SELECT MAX(CAST(SPLIT_PART(codigo, '-', 3) AS INTEGER)) AS max_seq
-     FROM tarimas WHERE codigo LIKE $1 AND tenant_id = $2`,
-    [`${prefix}%`, tenantId]
-  )
-  const next = (maxRes.rows[0].max_seq || 0) + 1
-  return `${prefix}${String(next).padStart(3, '0')}`
-}
 
 // POST /api/dropscan/sessions/start — any authenticated user can start scanning
 router.post('/sessions/start',
@@ -165,23 +151,14 @@ router.post('/sessions/start',
       }
 
       // Generate tarima code and create tarima (retry on unique collision within tenant)
-      let tarima
-      for (let attempt = 0; attempt < 5; attempt++) {
-        const tarimaCodigo = await generateTarimaCodigo(client, req.tenantId)
-        try {
-          const tarimaRes = await client.query(
-            `INSERT INTO tarimas (codigo, empresa_id, canal_id, operador_id, fecha_inicio, tenant_id)
-             VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP, $5)
-             RETURNING *`,
-            [tarimaCodigo, empId, canId, userId, req.tenantId]
-          )
-          tarima = tarimaRes.rows[0]
-          break
-        } catch (e) {
-          if (e.code === '23505' && attempt < 4) continue
-          throw e
-        }
-      }
+      const tarima = await insertTarimaWithCode(
+        client,
+        req.tenantId,
+        `INSERT INTO tarimas (codigo, empresa_id, canal_id, operador_id, fecha_inicio, tenant_id)
+         VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP, $5)
+         RETURNING *`,
+        [empId, canId, userId, req.tenantId]
+      )
 
       // Create session
       const sesionRes = await client.query(
@@ -526,22 +503,14 @@ router.post('/sessions/:id/scan',
         )
 
         // Auto-create new tarima (retry on unique collision)
-        for (let attempt = 0; attempt < 5; attempt++) {
-          const newCodigo = await generateTarimaCodigo(client, req.tenantId)
-          try {
-            const newTarimaRes = await client.query(
-              `INSERT INTO tarimas (codigo, empresa_id, canal_id, operador_id, fecha_inicio, tenant_id)
-               VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP, $5)
-               RETURNING id`,
-              [newCodigo, tarima.empresa_id, tarima.canal_id, userId, req.tenantId]
-            )
-            nueva_tarima = newTarimaRes.rows[0]
-            break
-          } catch (e) {
-            if (e.code === '23505' && attempt < 4) continue
-            throw e
-          }
-        }
+        nueva_tarima = await insertTarimaWithCode(
+          client,
+          req.tenantId,
+          `INSERT INTO tarimas (codigo, empresa_id, canal_id, operador_id, fecha_inicio, tenant_id)
+           VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP, $5)
+           RETURNING id`,
+          [tarima.empresa_id, tarima.canal_id, userId, req.tenantId]
+        )
 
         await client.query(
           'UPDATE sesiones_escaneo SET tarima_actual_id = $1 WHERE id = $2',
@@ -623,24 +592,14 @@ router.post('/sessions/:id/add-tarima',
 
       // Generate tarima code and create (retry on unique collision)
       const { empresa_id, canal_id } = sesion
-      let tarimaRes
-      for (let attempt = 0; attempt < 5; attempt++) {
-        const tarimaCodigo = await generateTarimaCodigo(client, req.tenantId)
-        try {
-          tarimaRes = await client.query(
-            `INSERT INTO tarimas (codigo, empresa_id, canal_id, operador_id, fecha_inicio, tenant_id)
-             VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP, $5)
-             RETURNING id`,
-            [tarimaCodigo, empresa_id, canal_id, userId, req.tenantId]
-          )
-          break
-        } catch (e) {
-          if (e.code === '23505' && attempt < 4) continue
-          throw e
-        }
-      }
-      if (!tarimaRes) throw new Error('Failed to generate unique tarima code')
-      const newTarima = tarimaRes.rows[0]
+      const newTarima = await insertTarimaWithCode(
+        client,
+        req.tenantId,
+        `INSERT INTO tarimas (codigo, empresa_id, canal_id, operador_id, fecha_inicio, tenant_id)
+         VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP, $5)
+         RETURNING id`,
+        [empresa_id, canal_id, userId, req.tenantId]
+      )
 
       // Update session to point to new tarima as current
       await client.query(
