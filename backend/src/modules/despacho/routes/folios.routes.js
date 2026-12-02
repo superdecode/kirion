@@ -220,6 +220,11 @@ router.get('/',
         params.push(fecha_fin)
         where.push(`${instantDateInTZ('f.created_at', tz)} <= $${params.length}`)
       }
+      // Unfiltered listing is polled by every open tab: bound it to recent folios
+      // (plus any still-open one) so it does not scan the whole history each time.
+      if (!fecha_inicio && !fecha_fin && !q.trim()) {
+        where.push(`(f.created_at >= now() - interval '30 days' OR f.estado IN ('borrador','en_proceso'))`)
+      }
       if (q.trim()) {
         params.push(`%${q.trim()}%`)
         where.push(`(f.folio_numero ILIKE $${params.length} OR c.nombre ILIKE $${params.length} OR u.placa ILIKE $${params.length})`)
@@ -246,7 +251,8 @@ router.get('/',
          LEFT JOIN dispatch_folio_orders fo ON fo.folio_id = f.id
          WHERE ${where.join(' AND ')}
          GROUP BY f.id, c.nombre, u.placa, u.tipo, us.nombre_completo
-         ORDER BY f.created_at DESC`,
+         ORDER BY f.created_at DESC
+         LIMIT 500`,
         params
       )
       res.json({ folios: result.rows })

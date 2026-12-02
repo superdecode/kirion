@@ -819,6 +819,8 @@ router.delete('/tenants/:id', authenticateAdmin, async (req, res) => {
     await query(`DELETE FROM pick_sessions WHERE tenant_id = $1`, [id]).catch(() => {})
     await query(`DELETE FROM inv_scans WHERE tenant_id = $1`, [id]).catch(() => {})
     await query(`DELETE FROM inv_sessions WHERE tenant_id = $1`, [id]).catch(() => {})
+    // Despues de inv_sessions y antes de usuarios: referencia a ambos lados.
+    await query(`DELETE FROM import_batches WHERE tenant_id = $1`, [id]).catch(() => {})
     await query(`DELETE FROM pick_order_tracking WHERE tenant_id = $1`, [id]).catch(() => {})
     await query(`DELETE FROM pick_surtidores WHERE tenant_id = $1`, [id]).catch(() => {})
     await query(`DELETE FROM pick_manual_reasons WHERE tenant_id = $1`, [id]).catch(() => {})

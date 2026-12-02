@@ -11,6 +11,12 @@ import {
   normalizeOptionalText, parsePositiveInt,
 } from '../utils/pickBoxes.js'
 import { getPublicTableColumns, upsertOrderTrackingSnapshot } from '../utils/orderTracking.js'
+import {
+  INV_SCAN_STATUSES, tenantLockKey, dateKeyInTZ, isValidSectionCode,
+  generateInventorySectionCode, generatedTarimaCode, normalizeInventoryScanBatch,
+  prepareInventoryScanRows, insertInventoryScanRows, recordInventoryContribution,
+} from '../utils/inventorySession.js'
+import { buildInventorySessionFilters } from '../utils/inventorySessionFilters.js'
 
 const SURTIDO_COUNT_QUERY = `SELECT COUNT(*) FROM pick_order_tracking WHERE tenant_id = $1 AND created_at >= date_trunc('month', now())`
 
@@ -18,7 +24,6 @@ const router = Router()
 const DEFAULT_TZ = 'America/Mexico_City'
 const PICK_SESSION_STATUSES = new Set(['open', 'complete', 'with_discrepancies'])
 const PICK_SCAN_RESULTS = new Set(['ok', 'unexpected', 'duplicate', 'not_found'])
-const INV_SCAN_STATUSES = new Set(['ok', 'blocked', 'nowms'])
 const ORDER_TRACKING_STATUSES = new Set(['pending_assignment', 'assigned', 'sorting', 'pending_validation', 'validating', 'complete', 'partial', 'cancelled'])
 const CLOSED_ORDER_TRACKING_STATUSES = new Set(['complete', 'partial'])
 
@@ -140,30 +145,21 @@ async function fetchAndCacheSheet(tenantId, url, dbWriter = null) {
   return fetchPromise
 }
 
-function tenantLockKey(tenantId, suffix = '') {
-  const buf = crypto.createHash('sha256').update(`${tenantId}:${suffix}`).digest()
-  const val = buf.readBigUInt64BE(0) & BigInt('0x7FFFFFFFFFFFFFFF')
-  return val.toString()
-}
-
 function getTimezone(req) {
   return req.fullUser?.zona_horaria || DEFAULT_TZ
 }
 
-function dateKeyInTZ(value, tz = DEFAULT_TZ) {
-  const date = new Date(value || Date.now())
-  if (Number.isNaN(date.getTime())) return getToday(tz).replace(/-/g, '')
-  return new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(date).replace(/-/g, '')
-}
 
 
 
-
-function requireAnyPermission(requirements) {
+// Not the shared requireAnyPermission: that one lets only es_admin_tenant through, and
+// loadFullUser always sets it to a boolean, so roles named 'Administrador' without the flag
+// would lose the access this router has always given them. Here both bypasses apply.
+export function requireAnyPermission(requirements) {
   return (req, res, next) => {
     const user = req.fullUser
     if (!user) return res.status(401).json({ error: 'No autenticado' })
-    if (user.rol_nombre === 'Administrador') return next()
+    if (user.es_admin_tenant === true || user.rol_nombre === 'Administrador') return next()
 
     const hasAny = requirements.some(({ modulePath, action }) => {
       const level = getPermissionLevel(user.permisos, modulePath)
@@ -173,10 +169,6 @@ function requireAnyPermission(requirements) {
     if (!hasAny) return res.status(403).json({ error: 'No tienes permisos para esta acción' })
     next()
   }
-}
-
-function isValidSectionCode(code) {
-  return /^SEC-\d{8}M\d{2,}$/.test(String(code || '').trim())
 }
 
 
@@ -281,118 +273,6 @@ function buildPickSessionsStatsSubquery(sessionColumns, includeSessionCount = fa
   `
 }
 
-
-async function generateInventorySectionCode(client, tenantId, tz, referenceDate = null) {
-  const dayKey = dateKeyInTZ(referenceDate || Date.now(), tz)
-  const seqRes = await client.query(
-    `SELECT COALESCE(MAX(CAST(SUBSTRING(tarima_code FROM 14) AS INTEGER)), 0) + 1 AS n
-     FROM inv_sessions
-     WHERE tenant_id = $1
-       AND tarima_code LIKE $2
-       AND tarima_code ~ '^SEC-[0-9]{8}M[0-9]+$'`,
-    [tenantId, `SEC-${dayKey}M%`]
-  )
-  return `SEC-${dayKey}M${String(seqRes.rows[0].n).padStart(2, '0')}`
-}
-
-function generatedTarimaCode(sectionCode, index) {
-  const dayMatch = String(sectionCode || '').match(/^SEC-(\d{8})M\d+$/)
-  const dayKey = dayMatch ? dayMatch[1] : getToday().replace(/-/g, '')
-  return `PAL-${dayKey}-${String(index + 1).padStart(2, '0')}`
-}
-
-// ── Inventory scan batch helpers (shared by session create and session append) ──
-
-// Stamps every scan with a valid ISO scanned_at and reports the batch's own span.
-// activeSeconds is the span of THIS batch alone — when the batch is appended to an
-// existing tarima, only this span is added to the tarima's active time, never the idle
-// gap since the previous batch closed.
-function normalizeInventoryScanBatch(scans = []) {
-  const normalizedScans = scans.map((scan) => {
-    const scannedAt = scan?.scanned_at ? new Date(scan.scanned_at) : new Date()
-    return {
-      ...scan,
-      scanned_at: Number.isNaN(scannedAt.getTime()) ? new Date().toISOString() : scannedAt.toISOString(),
-    }
-  })
-  const times = normalizedScans
-    .map((scan) => new Date(scan.scanned_at).getTime())
-    .filter((value) => Number.isFinite(value))
-  const firstMs = times.length > 0 ? Math.min(...times) : Date.now()
-  const lastMs = times.length > 0 ? Math.max(...times) : Date.now()
-  return {
-    normalizedScans,
-    startedAt: new Date(firstMs).toISOString(),
-    completedAt: new Date(lastMs).toISOString(),
-    activeSeconds: Math.max(0, Math.floor((lastMs - firstMs) / 1000)),
-  }
-}
-
-function prepareInventoryScanRows(scans, fallbackAt) {
-  return scans.map((scan, index) => {
-    const scannedCode = normalizeOptionalText(
-      scan.scanned_code || scan.raw || scan.code || scan.normalized_code || scan.code2
-    )
-    const normalizedCode = normalizeScanCode(
-      scan.normalized_code || scan.code || scan.scanned_code || scan.raw || scan.code2
-    )
-    const scanStatus = String(scan.scan_status || '').trim()
-
-    if (!scannedCode || !normalizedCode || !INV_SCAN_STATUSES.has(scanStatus)) {
-      throw new Error(`Datos de escaneo inválidos en posición ${index + 1}`)
-    }
-
-    return {
-      ...scan,
-      scanned_code: scannedCode,
-      normalized_code: normalizedCode,
-      scan_status: scanStatus,
-      code2: normalizeOptionalText(scan.code2),
-      sku: normalizeOptionalText(scan.sku),
-      product_name: normalizeOptionalText(scan.product_name),
-      cell_no: normalizeOptionalText(scan.cell_no),
-      group_assignment: normalizeOptionalText(scan.group_assignment) || 'auto',
-      scanned_at: scan.scanned_at || fallbackAt,
-      was_swapped: Boolean(scan.was_swapped),
-    }
-  })
-}
-
-async function insertInventoryScanRows(client, { sessionId, tenantId, operatorId, rows, fallbackAt }) {
-  if (rows.length === 0) return
-  const COLS = 13
-  const values = rows.map((_, i) => {
-    const b = i * COLS
-    return `(${Array.from({ length: COLS }, (_, k) => `$${b + k + 1}`).join(',')})`
-  }).join(',')
-  const params = rows.flatMap(s => [
-    sessionId, tenantId, s.scanned_code, s.normalized_code, s.code2 || null,
-    s.was_swapped || false, s.scan_status, s.sku || null,
-    s.product_name || null, s.cell_no || null, s.group_assignment || 'auto',
-    s.scanned_at || fallbackAt, operatorId || null,
-  ])
-  await client.query(
-    `INSERT INTO inv_scans
-       (session_id, tenant_id, scanned_code, normalized_code, code2, was_swapped,
-        scan_status, sku, product_name, cell_no, group_assignment, scanned_at, operator_id)
-     VALUES ${values}`,
-    params
-  )
-}
-
-async function recordInventoryContribution(client, { sessionId, tenantId, operatorId, scansAdded, firstScanAt, lastScanAt, activeSeconds }) {
-  const seqRes = await client.query(
-    'SELECT COALESCE(MAX(sequence), 0) + 1 AS n FROM inv_session_contributions WHERE session_id = $1',
-    [sessionId]
-  )
-  await client.query(
-    `INSERT INTO inv_session_contributions
-       (tenant_id, session_id, operator_id, sequence, scans_added, first_scan_at, last_scan_at, active_seconds)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-    [tenantId, sessionId, operatorId || null, seqRes.rows[0].n, scansAdded, firstScanAt, lastScanAt, activeSeconds]
-  )
-  return seqRes.rows[0].n
-}
 
 function inventoryContributionsQuery(sessionIdParam) {
   return `SELECT c.id, c.session_id, c.sequence, c.operator_id, c.scans_added,
@@ -617,6 +497,8 @@ router.get('/sheets-urls',
     { modulePath: 'surtido.ordenes', action: 'ver' },
     { modulePath: 'surtido.validacion', action: 'ver' },
     { modulePath: 'inventario.escaneo', action: 'ver' },
+    // Record importers read the stock to classify rows.
+    { modulePath: 'inventario.registros', action: 'eliminar' },
     { modulePath: 'despacho.folios', action: 'ver' },
     { modulePath: 'despacho.ordenes', action: 'ver' },
   ]),
@@ -723,6 +605,8 @@ router.get('/proxy/sheet',
     { modulePath: 'surtido.validacion', action: 'ver' },
     { modulePath: 'surtido.registros', action: 'ver' },
     { modulePath: 'inventario.escaneo', action: 'ver' },
+    // Record importers read the stock to classify rows.
+    { modulePath: 'inventario.registros', action: 'eliminar' },
     { modulePath: 'despacho.folios', action: 'ver' },
     { modulePath: 'despacho.ordenes', action: 'ver' },
   ]),
@@ -1994,31 +1878,11 @@ router.get('/inventory-sessions',
   requirePermission('inventario.registros', 'ver'),
   async (req, res) => {
     try {
-      const { page = 1, pageSize = 20, scan_type, date_from, date_to, q } = req.query
+      const { page = 1, pageSize = 20 } = req.query
       const tz = getTimezone(req)
       const limit = Math.min(parseInt(pageSize) || 20, 500)
       const offset = (Math.max(parseInt(page) || 1, 1) - 1) * limit
-
-      const filters = ['s.tenant_id = $1', "s.status = 'saved'"]
-      const params = [req.tenantId]
-      if (scan_type && ['unificado', 'clasificacion'].includes(scan_type)) {
-        filters.push(`s.scan_type = $${params.push(scan_type)}`)
-      }
-      if (q?.trim()) {
-        const term = `%${String(q).trim()}%`
-        filters.push(`(
-          s.tarima_code ILIKE $${params.push(term)}
-          OR EXISTS (
-            SELECT 1 FROM usuarios u2
-            WHERE u2.id = s.operator_id
-              AND u2.nombre_completo ILIKE $${params.push(term)}
-          )
-          OR COALESCE(s.notes, '') ILIKE $${params.push(term)}
-        )`)
-      }
-      if (date_from) filters.push(`${instantDateInTZ('s.completed_at', tz)} >= $${params.push(date_from)}`)
-      if (date_to)   filters.push(`${instantDateInTZ('s.completed_at', tz)} <= $${params.push(date_to)}`)
-      const where = filters.join(' AND ')
+      const { where, params } = buildInventorySessionFilters({ tenantId: req.tenantId, query: req.query, tz })
 
       const [rows, countRes] = await req.tTransaction((client) => Promise.all([
         client.query(
@@ -3769,6 +3633,12 @@ router.delete('/scan-session/:id/events',
   }
 )
 
+// snapshot counts only as the literal '1' the client sends: 'false' or '0' must not lift the cap.
+export function ubicacionesCap({ snapshot, full, limit }) {
+  if (snapshot === '1' && !full) return 20000
+  return Math.min(Math.max(parseInt(limit, 10) || (full ? 300 : 20), 1), 1000)
+}
+
 // GET /api/wmshub/ubicaciones?modulo= — shared ubicaciones for Inventario and Surtido
 router.get('/ubicaciones',
   authenticateToken, loadFullUser,
@@ -3779,7 +3649,7 @@ router.get('/ubicaciones',
   ]),
   async (req, res) => {
     try {
-      const { modulo, full, q, limit } = req.query
+      const { modulo, full, q, limit, snapshot } = req.query
       const params = [req.tenantId]
       let filter = ''
       if (modulo && modulo !== 'todos') {
@@ -3790,7 +3660,8 @@ router.get('/ubicaciones',
       // Optional server-side search by codigo/nombre. Always cap the result set:
       // the catalog can hold thousands of rows, so the client never loads it all.
       const search = normalizeOptionalText(q)
-      const cap = Math.min(Math.max(parseInt(limit, 10) || (full ? 300 : 20), 1), 1000)
+      // snapshot is the one exception: the offline copy needs the whole active catalog.
+      const cap = ubicacionesCap({ snapshot, full, limit })
 
       if (full) {
         let searchClause = ''

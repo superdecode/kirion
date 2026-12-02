@@ -23,7 +23,7 @@ const DEFAULT_TZ = 'America/Mexico_City'
  * that user/tenant into a hard 500 across every module that filters by date.
  * Sanitizing at the point of use, not just at write time, closes that.
  */
-function safeTz(tz) {
+export function safeTz(tz) {
   if (!tz || typeof tz !== 'string') return DEFAULT_TZ
   try {
     new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date())

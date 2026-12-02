@@ -37,11 +37,12 @@ const MODULE_ALIASES = {
   'inventory.historial': 'inventory.tarimas',
 }
 
-// Fallback paths: if primary lookup returns sin_acceso, try the alternate path.
+// Fallback paths: if the primary path is absent (not explicitly sin_acceso), try the alternate path.
 // Handles roles created before/after FEP was merged into DropScan (mig 011 vs mig 048).
 const MODULE_FALLBACKS = {
   'fep.folios': 'dropscan.folios',
   'dropscan.folios': 'fep.folios',
+  'inventario.registros': 'inventory.tarimas',
   'despacho.validar': 'despacho.folios',
   'recepcion.validacion': 'recepcion.recibir',
 }
@@ -79,25 +80,32 @@ function resolvePermission(level, action) {
   return currentIdx >= requiredIdx
 }
 
-function lookupPath(permisos, path) {
+// Returns null when the path is absent, so callers can tell "not configured"
+// from an explicit 'sin_acceso'.
+function findLevel(permisos, path) {
   const parts = path.split('.')
   let current = permisos
   for (const part of parts) {
     if (current && typeof current === 'object' && part in current) {
       current = current[part]
     } else {
-      return 'sin_acceso'
+      return null
     }
   }
-  return typeof current === 'string' ? normalizeLevel(current) : 'sin_acceso'
+  return typeof current === 'string' && current !== '' ? normalizeLevel(current) : null
+}
+
+function lookupPath(permisos, path) {
+  return findLevel(permisos, path) ?? 'sin_acceso'
 }
 
 function getPermissionLevel(permisos, modulePath) {
   if (!permisos || !modulePath) return 'sin_acceso'
 
   const resolvedModule = MODULE_ALIASES[modulePath] || modulePath
-  const level = lookupPath(permisos, resolvedModule)
-  if (level !== 'sin_acceso') return level
+  const level = findLevel(permisos, resolvedModule)
+  // An explicit level (even sin_acceso) wins; the fallback only covers an absent path.
+  if (level !== null) return level
 
   const fallback = MODULE_FALLBACKS[modulePath]
   return fallback ? lookupPath(permisos, fallback) : 'sin_acceso'

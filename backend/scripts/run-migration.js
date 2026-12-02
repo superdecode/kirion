@@ -67,7 +67,13 @@ async function runMigration(filename) {
   }
 }
 
+// Two concurrent runs (e.g. parallel cold starts) both saw schema_migrations missing and
+// raced to create it (42P07). A session-level advisory lock serializes whole runs.
+const MIGRATION_LOCK_KEY = 7461920311
+
 async function main() {
+  const lockClient = await pool.connect()
+  await lockClient.query('SELECT pg_advisory_lock($1)', [MIGRATION_LOCK_KEY])
   const client = await pool.connect()
   let appliedVersions
   try {
@@ -111,7 +117,12 @@ async function main() {
     console.error('\nMigration process failed')
     process.exit(1)
   } finally {
-    await pool.end()
+    try {
+      await lockClient.query('SELECT pg_advisory_unlock($1)', [MIGRATION_LOCK_KEY])
+    } finally {
+      lockClient.release()
+      await pool.end()
+    }
   }
 }
 
