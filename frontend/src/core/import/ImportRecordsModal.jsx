@@ -2,7 +2,7 @@ import { AlertCircle, Loader2, Upload } from 'lucide-react'
 import Modal from '../components/common/Modal'
 import { useI18nStore } from '../stores/i18nStore'
 import { useOfflineStore } from '../stores/offlineStore'
-import { canCommit, canContinue, confirmText, fill } from './importFlow'
+import { canCommit, canContinue, confirmText, fill, reviewNotesFor } from './importFlow'
 import { useFileDropGuard, useUnloadWarning } from './useBrowserGuards'
 import { useImportFlow } from './useImportFlow'
 import ImportUploadStep from './ImportUploadStep'
@@ -14,6 +14,7 @@ import RejectedDownloadButton from './RejectedDownloadButton'
 function ReviewStep({ definition, review }) {
   const t = useI18nStore((s) => s.t)
   const { groups, summary } = review.preview
+  const notes = reviewNotesFor(definition, review.preview, t)
   return (
     <div className="space-y-4">
       <p className="text-xs text-warm-500 font-mono break-all">{review.fileName}</p>
@@ -22,6 +23,11 @@ function ReviewStep({ definition, review }) {
         { label: t('import.review.rows'), value: summary.rows, tone: 'neutral' },
         { label: t('import.review.rejectedRows'), value: summary.rejectedRows, tone: 'danger' },
       ]} />
+      {notes.length > 0 && (
+        <ul className="space-y-1 text-xs text-warm-600">
+          {notes.map((note) => <li key={note}>{note}</li>)}
+        </ul>
+      )}
       {!canContinue(summary) && (
         <p role="alert" className="text-sm font-semibold text-danger-700">{t('import.review.nothing')}</p>
       )}

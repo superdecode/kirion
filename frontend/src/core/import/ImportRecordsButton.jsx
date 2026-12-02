@@ -9,7 +9,7 @@ import { hasPendingSync } from './importFlow'
 export default function ImportRecordsButton({ definition, onImported }) {
   const t = useI18nStore((s) => s.t)
   const offline = useOfflineStore((s) => s.status === 'offline')
-  const unsynced = useOfflineStore((s) => hasPendingSync(s.moduleQueue, definition.pendingQueueTypes))
+  const unsynced = useOfflineStore((s) => hasPendingSync(s, definition))
   const [isOpen, setIsOpen] = useState(false)
   const blockedKey = (offline && 'import.button.offline') || (unsynced && 'import.button.pendingSync') || null
   return (

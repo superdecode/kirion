@@ -8,7 +8,7 @@ import api from '../../../core/services/api'
 import { getInventoryList } from '../../WmsHub/services/googleSheetsService'
 import es from '../../../core/stores/locales/es.js'
 import zh from '../../../core/stores/locales/zh.js'
-import { rejectedRowsForDownload } from '../../../core/import/importFlow'
+import { rejectedRowsForDownload, hasPendingSync } from '../../../core/import/importFlow'
 import { inventoryImportDefinition as definition } from './inventoryImportDefinition'
 
 const stockResponse = (records, extra = {}) => ({ success: true, data: { records, total: records.length, ...extra } })
@@ -224,5 +224,20 @@ describe('rejected rows download', () => {
     await definition.prepareRows(fileRows)
     const [record] = rejectedRowsForDownload(fileRows, [{ valid: false, rowNumbers: [2], errors: [] }], (k) => k)
     expect(Object.keys(record)).toEqual(['codigo', 'codigo_2', 'estado', 'import.download.reason'])
+  })
+})
+
+describe('pending sync blocking', () => {
+  it('still blocks on queued inventory captures and ignores DropScan ones', () => {
+    expect(hasPendingSync({ queue: [], moduleQueue: [{ type: 'inventario_session' }] }, definition)).toBe(true)
+    expect(hasPendingSync({ queue: [{ kind: 'scan' }], moduleQueue: [] }, definition)).toBe(false)
+  })
+})
+
+describe('retry warning keeps the Registros wording', () => {
+  it('names Registros', async () => {
+    const { default: es } = await import('../../../core/stores/locales/es.js')
+    const { checkBeforeRetryText } = await import('../../../core/import/importFlow')
+    expect(checkBeforeRetryText((k) => es[k] || k, definition)).toMatch(/en Registros \(/)
   })
 })

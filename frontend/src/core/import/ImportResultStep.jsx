@@ -1,15 +1,15 @@
 import { AlertCircle, Check } from 'lucide-react'
 import { useI18nStore } from '../stores/i18nStore'
-import { errorText, resultNeedsCheck, resultTotals } from './importFlow'
+import { checkBeforeRetryText, errorText, resultNeedsCheck, resultTotals } from './importFlow'
 import ImportStats from './ImportStats'
 import ImportPreviewTable from './ImportPreviewTable'
 import RejectedDownloadButton from './RejectedDownloadButton'
 
-function CheckWarning({ t }) {
+function CheckWarning({ t, definition }) {
   return (
     <div role="alert" className="flex items-start gap-3 p-4 bg-warning-50 border border-warning-100 rounded-2xl">
       <AlertCircle className="w-5 h-5 text-warning-500 shrink-0" />
-      <p className="text-sm font-semibold text-warning-800">{t('import.checkBeforeRetry')}</p>
+      <p className="text-sm font-semibold text-warning-800">{checkBeforeRetryText(t, definition)}</p>
     </div>
   )
 }
@@ -52,7 +52,7 @@ export default function ImportResultStep({ definition, review, outcome }) {
           <p className="text-sm font-bold">{t('import.result.failed')}</p>
           <p className="text-xs mt-1">{errorText(t, failure.code, definition.errorKeys)}</p>
         </div>
-        {failure.needsCheck && <CheckWarning t={t} />}
+        {failure.needsCheck && <CheckWarning t={t} definition={definition} />}
       </div>
     )
   }
@@ -70,7 +70,7 @@ export default function ImportResultStep({ definition, review, outcome }) {
         { label: t('import.result.rows'), value: totals.rows, tone: 'neutral' },
         { label: t('import.result.rejectedRows'), value: totals.rejectedRows, tone: 'danger' },
       ]} />
-      {resultNeedsCheck(result) && <CheckWarning t={t} />}
+      {resultNeedsCheck(result) && <CheckWarning t={t} definition={definition} />}
       {result.created.length > 0 && <CreatedList created={result.created} getRecordCode={definition.getRecordCode} t={t} />}
       {result.rejected.length > 0 && (
         <div className="space-y-2">

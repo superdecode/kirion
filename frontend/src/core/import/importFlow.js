@@ -1,3 +1,5 @@
+import { classifyOwnership, getCurrentOwner } from '../offline/currentOwner'
+
 /**
  * Logica pura del flujo de importacion. Sin React ni reglas de ningun modulo.
  */
@@ -12,7 +14,7 @@ const MAX_SIBLING_ERRORS = 3
 export const GROUP_ERROR_CODES = [
   'REQUIRED', 'BAD_DATE', 'FUTURE_DATE', 'UNKNOWN_OPERATOR', 'BAD_TYPE', 'BAD_STATUS',
   'UNKNOWN_UBICACION', 'DUPLICATE_IN_FILE', 'ALREADY_REGISTERED', 'MIXED_HEADER', 'BAD_CODE',
-  'IMPORT_FAILED', 'NOT_PROCESSED',
+  'IMPORT_FAILED', 'NOT_PROCESSED', 'GROUP_REJECTED',
 ]
 export const FILE_ERROR_CODES = [
   'UNREADABLE_FILE', 'BAD_ENCODING', 'ISO_DATE_CELLS', 'UNSAFE_NUMBER', 'CELL_ERROR',
@@ -146,9 +148,39 @@ export const isCommitData = (data) => Array.isArray(data?.created) && Array.isAr
  * Unsynced captures are invisible to the server, so importing the same boxes
  * first and syncing later would register them twice.
  *
- * @param {{ type: string }[]} queue pending offline items of this device
- * @param {string[] | undefined} types queue types owned by the importing module
+ * Two offline queues exist: the scan queue (`queue`, items tagged by `kind`)
+ * and the module queue (`moduleQueue`, items tagged by `type`).
+ *
+ * @param {{ queue?: { kind?: string }[], moduleQueue?: { type?: string }[] }} queues pending items of this device
+ * @param {{ pendingQueueTypes?: string[], pendingQueueKinds?: string[] }} [definition] queue ids owned by the importing module
+ * @param {{ tenantId: unknown, userId: unknown } | null} [owner] current user; defaults to the logged-in one
  */
-export function hasPendingSync(queue, types = []) {
-  return queue.some((item) => types.includes(item.type))
+export function hasPendingSync({ queue = [], moduleQueue = [] } = {}, definition = {}, owner = getCurrentOwner()) {
+  const { pendingQueueTypes = [], pendingQueueKinds = [] } = definition ?? {}
+  // Items of another user on this device never sync for the current one: they must not block.
+  // Unowned legacy items still count; with no known current owner nothing can be told apart.
+  const counts = (item) => !owner || classifyOwnership(item, owner) !== 'foreign'
+  return moduleQueue.some((item) => pendingQueueTypes.includes(item.type) && counts(item))
+    || queue.some((item) => pendingQueueKinds.includes(item.kind) && counts(item))
 }
+
+/**
+ * Warning shown when a commit may have written something. The screen where the
+ * user checks the saved records is named by `definition.recordsScreenKey`.
+ */
+export const checkBeforeRetryText = (t, definition) => fill(
+  t('import.checkBeforeRetry'),
+  { screen: t(definition?.recordsScreenKey ?? 'import.screen.registros') },
+)
+
+/**
+ * Value of a preview column for a group. Plain columns read the first row of the
+ * group; a column with `getValue(group, firstRow)` computes its own text.
+ */
+export function previewCellValue(column, group, firstRow) {
+  const value = column.getValue ? column.getValue(group, firstRow) : firstRow?.[column.key]
+  return value || '-'
+}
+
+/** Extra lines a module wants under the review totals (`definition.reviewNotes`). */
+export const reviewNotesFor = (definition, preview, t) => definition.reviewNotes?.(preview, t) ?? []

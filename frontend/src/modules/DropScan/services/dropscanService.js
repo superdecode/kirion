@@ -40,6 +40,17 @@ export const getTarimas = (params) => {
   return api.get('/DropScan/tarimas', { params: p }).then(r => r.data)
 }
 
+// Import of tarimas captured outside the system. A 5000-row file needs far more
+// than the default 15s, both to validate and to write.
+const IMPORT_TIMEOUT_MS = 120000
+
+const postImport = (step, payload) =>
+  api.post(`/DropScan/tarimas/import/${step}`, payload, { timeout: IMPORT_TIMEOUT_MS }).then(r => r.data.data)
+
+export const previewDropscanImport = (payload) => postImport('preview', payload)
+
+export const commitDropscanImport = (payload) => postImport('commit', payload)
+
 export const getTarimaDetail = (id) =>
   api.get(`/DropScan/tarimas/${id}`).then(r => r.data)
 

@@ -5,7 +5,7 @@ import {
   canContinue, canCommit, confirmText, rejectedRowsForDownload, rowCountError, errorText, requestErrorCode,
   commitNeedsCheck, resultNeedsCheck, resultTotals, isPreviewData, isCommitData,
   GROUP_ERROR_CODES, FILE_ERROR_CODES, REQUEST_ERROR_CODES, MAX_IMPORT_ROWS, hasPendingSync,
-  payloadBytes, isPayloadTooLarge, isFileTooLarge, MAX_REQUEST_BYTES, MAX_FILE_BYTES,
+  payloadBytes, isPayloadTooLarge, isFileTooLarge, MAX_REQUEST_BYTES, MAX_FILE_BYTES, checkBeforeRetryText,
 } from './importFlow'
 import { buildRejectedWorkbook } from './rejectedWorkbook'
 import { rowsFromWorkbook, readWorkbook } from './parseSheet'
@@ -214,15 +214,70 @@ describe('request and commit outcomes', () => {
 })
 
 describe('hasPendingSync', () => {
-  const queue = [{ type: 'recepcion_scan' }, { type: 'inventario_session' }]
+  const queues = { queue: [{ kind: 'scan' }], moduleQueue: [{ type: 'recepcion_scan' }, { type: 'inventario_session' }] }
 
-  it('blocks importing while this device holds unsynced captures of the module', () => {
-    expect(hasPendingSync(queue, ['inventario_session'])).toBe(true)
+  it('blocks importing while this device holds unsynced module captures by type', () => {
+    expect(hasPendingSync(queues, { pendingQueueTypes: ['inventario_session'] })).toBe(true)
+  })
+
+  it('blocks on scan queue items matched by kind', () => {
+    expect(hasPendingSync(queues, { pendingQueueKinds: ['scan'] })).toBe(true)
+  })
+
+  it('does not confuse a kind with a type or the reverse', () => {
+    expect(hasPendingSync({ queue: [], moduleQueue: [{ type: 'scan' }] }, { pendingQueueKinds: ['scan'] })).toBe(false)
+    expect(hasPendingSync({ queue: [{ kind: 'inventario_session' }], moduleQueue: [] }, { pendingQueueTypes: ['inventario_session'] })).toBe(false)
   })
 
   it('ignores other modules, empty queues and definitions without queue types', () => {
-    expect(hasPendingSync([queue[0]], ['inventario_session'])).toBe(false)
-    expect(hasPendingSync([], ['inventario_session'])).toBe(false)
-    expect(hasPendingSync(queue, undefined)).toBe(false)
+    expect(hasPendingSync({ queue: [], moduleQueue: [queues.moduleQueue[0]] }, { pendingQueueTypes: ['inventario_session'] })).toBe(false)
+    expect(hasPendingSync({ queue: [], moduleQueue: [] }, { pendingQueueTypes: ['inventario_session'] })).toBe(false)
+    expect(hasPendingSync(queues, {})).toBe(false)
+    expect(hasPendingSync(queues, undefined)).toBe(false)
+    expect(hasPendingSync({}, { pendingQueueTypes: ['x'], pendingQueueKinds: ['y'] })).toBe(false)
+  })
+})
+
+describe('hasPendingSync ownership', () => {
+  const me = { tenantId: 'acme', userId: 1 }
+  const other = { tenantId: 'acme', userId: 2 }
+  const def = { pendingQueueTypes: ['inventario_session'], pendingQueueKinds: ['scan'] }
+
+  it('ignores items owned by another user on the device (both queue shapes)', () => {
+    expect(hasPendingSync({ queue: [{ kind: 'scan', owner: other }], moduleQueue: [] }, def, me)).toBe(false)
+    expect(hasPendingSync({ queue: [], moduleQueue: [{ type: 'inventario_session', owner: other }] }, def, me)).toBe(false)
+  })
+
+  it('counts my own items and unowned legacy items', () => {
+    expect(hasPendingSync({ queue: [{ kind: 'scan', owner: me }], moduleQueue: [] }, def, me)).toBe(true)
+    expect(hasPendingSync({ queue: [], moduleQueue: [{ type: 'inventario_session' }] }, def, me)).toBe(true)
+  })
+
+  it('still blocks when mine sits next to someone else items', () => {
+    const queues = { queue: [{ kind: 'scan', owner: other }, { kind: 'scan', owner: me }], moduleQueue: [] }
+    expect(hasPendingSync(queues, def, me)).toBe(true)
+  })
+
+  it('counts everything when the current owner is unknown', () => {
+    expect(hasPendingSync({ queue: [{ kind: 'scan', owner: other }], moduleQueue: [] }, def, null)).toBe(true)
+  })
+})
+
+describe('GROUP_REJECTED and the records screen name', () => {
+  it('is a group error code with es and zh text', () => {
+    expect(GROUP_ERROR_CODES).toContain('GROUP_REJECTED')
+    expect(es['import.error.GROUP_REJECTED']).toBeTruthy()
+    expect(zh['import.error.GROUP_REJECTED']).toBeTruthy()
+  })
+
+  it('fills the screen name into the retry warning, Registros by default', () => {
+    const tes = (key) => es[key] || key
+    const tzh = (key) => zh[key] || key
+    expect(checkBeforeRetryText(tes, {})).toMatch(/en Registros \(/)
+    expect(checkBeforeRetryText(tes, { recordsScreenKey: 'import.screen.tarimas' })).toMatch(/en Tarimas \(/)
+    expect(checkBeforeRetryText(tzh, { recordsScreenKey: 'import.screen.tarimas' })).toContain('托盘')
+    expect(checkBeforeRetryText(tzh, {})).toContain('记录')
+    expect(checkBeforeRetryText(tes, {})).not.toMatch(/\{screen\}/)
+    expect(checkBeforeRetryText(tzh, {})).not.toMatch(/\{screen\}/)
   })
 })

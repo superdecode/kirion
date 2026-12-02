@@ -1,6 +1,6 @@
 import { Fragment, useMemo } from 'react'
 import { useI18nStore } from '../stores/i18nStore'
-import { errorText, fill } from './importFlow'
+import { errorText, fill, previewCellValue } from './importFlow'
 
 // Un archivo de 5000 filas puede dar miles de registros y errores.
 const MAX_VISIBLE_GROUPS = 200
@@ -29,7 +29,7 @@ function GroupErrors({ errors, rowsByNumber, errorKeys, t }) {
 /**
  * Registros resultantes de agrupar el archivo, con sus errores por fila.
  * Las columnas propias del modulo salen de `definition.previewColumns`, con el
- * valor de la primera fila de cada grupo.
+ * valor de la primera fila de cada grupo o el de su `getValue(group, firstRow)`.
  */
 export default function ImportPreviewTable({ definition, groups, rows }) {
   const t = useI18nStore((s) => s.t)
@@ -66,9 +66,9 @@ export default function ImportPreviewTable({ definition, groups, rows }) {
                         {group.reference || <span className="text-warm-400">{t('import.noReference')}</span>}
                       </td>
                       <td className="px-4 py-2.5 tabular-nums text-warm-700">{group.rowNumbers.length}</td>
-                      {previewColumns.map(({ key }) => (
-                        <td key={key} className="px-4 py-2.5 text-xs text-warm-700 font-medium break-all">
-                          {first?.[key] || '-'}
+                      {previewColumns.map((column) => (
+                        <td key={column.key} className="px-4 py-2.5 text-xs text-warm-700 font-medium break-all">
+                          {previewCellValue(column, group, first)}
                         </td>
                       ))}
                       <td className="px-4 py-2.5">

@@ -16,6 +16,11 @@ import { useAuthStore } from '../../../core/stores/authStore'
 import { useToastStore } from '../../../core/stores/toastStore'
 import { useI18nStore } from '../../../core/stores/i18nStore'
 import * as ds from '../services/dropscanService'
+import ImportRecordsButton from '../../../core/import/ImportRecordsButton'
+import ImportedFilterToggle from '../../../core/import/ImportedFilterToggle'
+import ImportedMark from '../../../core/import/ImportedMark'
+import { dropscanImportDefinition } from '../import/dropscanImportDefinition'
+import { filtersForImported } from '../import/importedFilters'
 import { fmtTime, fmtTimeShort, fmtDate, fmtDateTime, getToday, subtractDays } from '../../../core/utils/dateFormat'
 import {
   ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ChevronDown, ChevronUp, Eye, Trash2, Search, Download,
@@ -61,6 +66,8 @@ export default function Tarimas() {
   })
   const autoFilterEndRef = useRef(defaultEnd)
   const isRollingDateRangeRef = useRef(!searchParams.get('fecha_inicio') && !searchParams.get('fecha_fin'))
+  const [importedOnly, setImportedOnly] = useState(false)
+  const rangeBeforeImportedRef = useRef(null)
   const [guiaSearch, setGuiaSearch] = useState('')
   const [guiaSearchInput, setGuiaSearchInput] = useState('')
   const [guiaSearchResults, setGuiaSearchResults] = useState([])
@@ -91,6 +98,8 @@ export default function Tarimas() {
   const canManageStatus = hasPermission('dropscan.tarimas', 'actualizar')
   const canExportTarimas = hasPermission('dropscan.tarimas', 'exportar') // actualizar+
   const canDeleteFolio = hasPermission('fep.folios', 'eliminar')
+  // Imports cannot be undone, so they need the same level as deleting a tarima.
+  const canImport = hasPermission('dropscan.tarimas', 'eliminar')
   const toast = useToastStore.getState()
   const { t } = useI18nStore()
   const qc = useQueryClient()
@@ -199,7 +208,7 @@ export default function Tarimas() {
   }
 
   const { data, isLoading } = useQuery({
-    queryKey: ['dropscan-tarimas', page, filters, pageLimit, guiaSearch],
+    queryKey: ['dropscan-tarimas', page, filters, pageLimit, guiaSearch, importedOnly],
     queryFn: () => ds.getTarimas({
       estado: filters.estados,
       empresa_id: filters.empresa_ids,
@@ -208,6 +217,7 @@ export default function Tarimas() {
       fecha_inicio: filters.fecha_inicio || undefined,
       fecha_fin: filters.fecha_fin || undefined,
       codigo_guia: guiaSearch || undefined,
+      imported: importedOnly ? 1 : undefined,
       page, limit: pageLimit,
     }),
     enabled: backendOnline,
@@ -367,7 +377,20 @@ export default function Tarimas() {
     return sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-primary-500" /> : <ArrowDown className="w-3 h-3 text-primary-500" />
   }
 
+  const toggleImported = (next) => {
+    const current = { filters, preset: datePreset, rolling: isRollingDateRangeRef.current }
+    const result = filtersForImported(next, current, rangeBeforeImportedRef.current)
+    rangeBeforeImportedRef.current = result.previous
+    isRollingDateRangeRef.current = result.state.rolling
+    setImportedOnly(next)
+    setFilters(result.state.filters)
+    setDatePreset(result.state.preset)
+    setPage(1)
+  }
+
   const clearFilters = () => {
+    rangeBeforeImportedRef.current = null
+    setImportedOnly(false)
     const today = getToday()
     autoFilterEndRef.current = today
     isRollingDateRangeRef.current = true
@@ -376,7 +399,7 @@ export default function Tarimas() {
     setGuiaSearch(''); setGuiaSearchInput('')
     setPage(1)
   }
-  const hasActiveFilters = !!(filters.estados.length || filters.empresa_ids.length || filters.canal_ids.length || filters.escaneadores.length || guiaSearch)
+  const hasActiveFilters = !!(filters.estados.length || filters.empresa_ids.length || filters.canal_ids.length || filters.escaneadores.length || guiaSearch || importedOnly)
 
   const handleExport = () => {
     try {
@@ -482,7 +505,17 @@ export default function Tarimas() {
 
   return (
     <div className="flex flex-col h-full">
-      <Header title={t('history.title')} subtitle={t('history.subtitle')} showSearch />
+      <Header
+        title={t('history.title')}
+        subtitle={t('history.subtitle')}
+        showSearch
+        actions={canImport && (
+          <ImportRecordsButton
+            definition={dropscanImportDefinition}
+            onImported={() => qc.invalidateQueries({ queryKey: ['dropscan-tarimas'] })}
+          />
+        )}
+      />
 
       <div className="flex-1 overflow-y-auto">
         {/* Filter bar */}
@@ -561,6 +594,7 @@ export default function Tarimas() {
               onChange={v => { setFilters(f => ({ ...f, escaneadores: v })); setPage(1) }}
               className="min-w-[170px]"
             />
+            <ImportedFilterToggle active={importedOnly} onToggle={toggleImported} />
             {hasActiveFilters && (
               <button onClick={clearFilters} className="inline-flex items-center gap-1 text-xs text-primary-600 hover:text-primary-700 font-semibold transition-colors">
                 <X className="w-3 h-3" />{t('common.clear')}
@@ -756,6 +790,7 @@ export default function Tarimas() {
                                 <Copy className="w-3.5 h-3.5" />
                               </button>
                             </div>
+                            <ImportedMark record={row} />
                           </td>
                           <td className="table-cell text-warm-600">{row.empresa_nombre}</td>
                           <td className="table-cell text-warm-600">{row.canal_nombre}</td>
