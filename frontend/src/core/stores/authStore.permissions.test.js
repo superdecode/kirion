@@ -1,0 +1,46 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+
+vi.hoisted(() => {
+  const mem = new Map()
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+      setItem: (k, v) => { mem.set(k, String(v)) },
+      removeItem: (k) => { mem.delete(k) },
+    },
+  })
+})
+
+vi.mock('../services/api.js', () => ({
+  default: { get: vi.fn(), post: vi.fn(), defaults: { headers: { common: {} } } },
+  setBackendStatusCallback: vi.fn(),
+  setUnauthorizedCallback: vi.fn(),
+  setGetTokenCallback: vi.fn(),
+}))
+
+import { useAuthStore } from './authStore'
+
+const withPermisos = (permisos) =>
+  useAuthStore.setState({ user: { id: 1, es_admin_tenant: false, permisos }, token: 't', isAuthenticated: true })
+
+describe('legacy permission fallback (same rule as the backend)', () => {
+  beforeEach(() => withPermisos({}))
+
+  it('uses the legacy path only when the primary path is absent', () => {
+    withPermisos({ inventory: { tarimas: 'eliminar' } })
+    expect(useAuthStore.getState().hasPermission('inventario.registros', 'eliminar')).toBe(true)
+  })
+
+  it('an explicit sin_acceso on the primary path is not overridden by the legacy path', () => {
+    withPermisos({ inventario: { registros: 'sin_acceso' }, inventory: { tarimas: 'eliminar' } })
+    expect(useAuthStore.getState().hasPermission('inventario.registros', 'eliminar')).toBe(false)
+    expect(useAuthStore.getState().hasPermission('inventario.registros', 'ver')).toBe(false)
+  })
+
+  it('an explicit level on the primary path wins over a higher legacy level', () => {
+    withPermisos({ inventario: { registros: 'ver' }, inventory: { tarimas: 'eliminar' } })
+    expect(useAuthStore.getState().hasPermission('inventario.registros', 'eliminar')).toBe(false)
+    expect(useAuthStore.getState().hasPermission('inventario.registros', 'ver')).toBe(true)
+  })
+})

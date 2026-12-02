@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { stampOwner } from '../../../core/offline/currentOwner'
 
 export const useSurtidoStore = create(
   persist(
@@ -42,10 +43,11 @@ export const useSurtidoStore = create(
         },
       })),
 
+      // Stamped with the capturing user so another user never replays it (see surtidoSync).
       enqueueSync: (event) => set(s => ({
         pendingSync: s.pendingSync.some((queued) => queued.key === event.key)
           ? s.pendingSync
-          : [...s.pendingSync, event],
+          : [...s.pendingSync, stampOwner(event)],
       })),
 
       markSynced: (keys) => set(s => ({

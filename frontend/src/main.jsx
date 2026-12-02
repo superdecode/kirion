@@ -2,6 +2,10 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App.jsx'
 import './index.css'
+import { precacheLoadedAssets } from './core/offline/assetPrecache.js'
+import { bootSnapshotOwner } from './core/offline/snapshotOwner.js'
+import { useAuthStore } from './core/stores/authStore.js'
+import { useDeadLetterStore } from './core/stores/deadLetterStore.js'
 
 // Polyfills for older browsers (Chrome 52-63, Android 5-7 WebView)
 if (!Array.prototype.at) {
@@ -32,7 +36,7 @@ if (typeof globalThis === 'undefined') {
   window.globalThis = window
 }
 
-const APP_VERSION = '2026-11-24-v21'
+const APP_VERSION = '2026-12-01-v23'
 const APP_VERSION_KEY = 'kirion-app-version'
 const EXTENSION_ASYNC_RESPONSE_ERROR =
   'A listener indicated an asynchronous response by returning true, but the message channel closed before a response was received'
@@ -84,6 +88,8 @@ async function registerServiceWorker() {
       updateViaCache: 'none',
     })
     await reg.update().catch(() => {})
+    // Tell the worker which built assets this page loaded so an offline reload can boot.
+    await precacheLoadedAssets(navigator.serviceWorker.ready).catch(() => {})
   } catch {
     // Sw registration is best-effort.
   }
@@ -112,6 +118,9 @@ function suppressKnownBrowserNoise() {
 // page instance — the reloaded page boots fresh with no active SW.
 void resetStaleClientState().finally(() => {
   suppressKnownBrowserNoise()
+  // Stamp the stored snapshots with the persisted user so they are never left unowned.
+  void bootSnapshotOwner(useAuthStore.getState().user)
+  void useDeadLetterStore.getState().load()
   void registerServiceWorker()
   ReactDOM.createRoot(document.getElementById('root')).render(
     <React.StrictMode>

@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { useOfflineStore } from '../stores/offlineStore'
 import api from '../services/api'
 import {
-  PROBE_INTERVAL_MS, UNSTABLE_REASON, probeBackend, nextProbeResult, recordNetworkSuccess,
+  PROBE_INTERVAL_MS, probeBackend, shouldProbe, nextProbeResult, recordNetworkSuccess,
 } from '../offline/connectionMonitor'
 
 /**
@@ -14,9 +14,7 @@ import {
 export function useOnlineStatus() {
   const setOnline = useOfflineStore((s) => s.setOnline)
   const setOffline = useOfflineStore((s) => s.setOffline)
-  const unstableOffline = useOfflineStore(
-    (s) => s.status === 'offline' && !s.manualOffline && s.lastConnectionIssue === UNSTABLE_REASON,
-  )
+  const unstableOffline = useOfflineStore(shouldProbe)
 
   useEffect(() => {
     const handleOnline = () => {
@@ -39,7 +37,7 @@ export function useOnlineStatus() {
       const result = await probeBackend(api.defaults.baseURL)
       if (cancelled || !nextProbeResult(result)) return
       const s = useOfflineStore.getState()
-      if (s.manualOffline || s.lastConnectionIssue !== UNSTABLE_REASON) return
+      if (!shouldProbe(s)) return
       recordNetworkSuccess()
       setOnline()
     }, PROBE_INTERVAL_MS)

@@ -1,5 +1,7 @@
 import api from '../../../core/services/api'
 import { cachedGet, readSnapshot, writeSnapshot } from '../../../core/offline/cachedGet'
+import { onlyWhenOffline } from '../../../core/offline/offlineOnly'
+import { tr } from '../../../core/utils/tr'
 import { useOfflineStore } from '../../../core/stores/offlineStore'
 import { buildOfflineFolio, isOfflineFolioId } from '../utils/offlineFolio'
 import {
@@ -27,7 +29,7 @@ const folioScansSnapshotKey = (id) => `despacho:folio-scans:${id}`
 /** Thrown instead of calling the API with the id of a folio not yet synced. */
 export class OfflineFolioError extends Error {
   constructor() {
-    super('Esta acción requiere conexión: el folio offline aún no se sincroniza')
+    super(tr('desp.offline.folioNeedsConnection'))
     this.name = 'OfflineFolioError'
     this.code = 'OFFLINE_FOLIO'
   }
@@ -45,7 +47,7 @@ const hasParams = (params) =>
 // Only the unfiltered list shares the snapshot written by prepararTurno.
 export const getFolios = (params) => {
   const fetcher = () => api.get('/despacho/folios', { params }).then(r => r.data)
-  return hasParams(params) ? fetcher() : cachedGet(FOLIOS_KEY, fetcher)
+  return hasParams(params) ? fetcher() : cachedGet(FOLIOS_KEY, fetcher, onlyWhenOffline())
 }
 
 /** Online-only create: never queues. */
@@ -93,7 +95,7 @@ export async function getFolio(id) {
     if (!snap) throw new OfflineFolioError()
     return snap
   }
-  return cachedGet(folioSnapshotKey(id), () => api.get(`/despacho/folios/${id}`).then(r => r.data))
+  return cachedGet(folioSnapshotKey(id), () => api.get(`/despacho/folios/${id}`).then(r => r.data), onlyWhenOffline())
 }
 
 export const getFolioLogs = serverOnly((id) =>
@@ -160,7 +162,7 @@ export const deleteUnidad = (id) =>
 // A temp folio has no server scans yet: its offline scans live in the queue.
 export const getFolioScans = (id) => {
   if (isOfflineFolioId(id)) return Promise.resolve({ scans: [] })
-  return cachedGet(folioScansSnapshotKey(id), () => api.get(`/despacho/folios/${id}/scans`).then(r => r.data))
+  return cachedGet(folioScansSnapshotKey(id), () => api.get(`/despacho/folios/${id}/scans`).then(r => r.data), onlyWhenOffline())
 }
 
 export const addFolioScan = serverOnly((id, body) =>

@@ -22,7 +22,7 @@ import {
   Download, Edit3, Lock, ShieldAlert, Timer, Zap
 } from 'lucide-react'
 import { scoreTrackingCode } from '../utils/trackingValidator'
-import { buildOfflineSession, shouldStartOffline, isOfflineSessionId, applySessionRemap, saveOfflineTabs, loadOfflineTabs } from '../utils/offlineSession'
+import { buildOfflineSession, shouldStartOffline, isOfflineSessionId, applySessionRemap, saveOfflineTabs, loadOfflineTabs, dropRejectedTabs, dropRemappedTabs, canCloseOfflineTabLocally } from '../utils/offlineSession'
 import { useOfflineStore } from '../../../core/stores/offlineStore'
 import { syncModuleQueue } from '../../../core/services/offlineSync'
 import { saveGuiaPeso, isPesoQueued } from '../services/pesoClient'
@@ -144,7 +144,7 @@ let tabCounter = 0
 /* ═══════════════════════════════════════════════════════ */
 export default function Escaneo() {
   // Tabs of sessions started offline survive a reload until their sync creates them
-  const [tabs, setTabs] = useState(() => loadOfflineTabs(localStorage, useOfflineStore.getState().sessionRemaps)
+  const [tabs, setTabs] = useState(() => loadOfflineTabs(localStorage, useOfflineStore.getState().sessionRemaps, useOfflineStore.getState().rejectedSessions)
     .map((tab) => ({ ...tab, tabId: ++tabCounter })))  // array of tab states
   const [activeTabId, setActiveTabId] = useState(() => (tabs.length > 0 ? tabs[0].tabId : null)) // which tab is focused
   const [showOperadorAuth, setShowOperadorAuth] = useState(false) // operator auth before session
@@ -358,7 +358,12 @@ export default function Escaneo() {
     })
 
     // Tabs of sessions started offline are not on the server yet: keep them.
-    setTabs(prev => [...nextTabs, ...prev.filter(tb => isOfflineSessionId(tb.session?.id))].slice(0, MAX_ACTIVE_TABS))
+    // Drop offline tabs already remapped to a server session first: one session, one tab.
+    const { sessionRemaps, rejectedSessions } = useOfflineStore.getState()
+    setTabs(prev => [
+      ...nextTabs,
+      ...dropRejectedTabs(dropRemappedTabs(prev, sessionRemaps), rejectedSessions).filter(tb => isOfflineSessionId(tb.session?.id)),
+    ].slice(0, MAX_ACTIVE_TABS))
     setActiveTabId(nextTabs[0].tabId)
     return true
   }, [allCanales, empresas])
@@ -438,6 +443,18 @@ export default function Escaneo() {
     window.addEventListener('dropscan:session-remap', onRemap)
     return () => window.removeEventListener('dropscan:session-remap', onRemap)
   }, [])
+
+  /* A queued session create the server rejected for good: its tab cannot sync, drop it */
+  useEffect(() => {
+    const onRejected = (e) => {
+      const { tempSessionId, reason } = e.detail || {}
+      if (!tempSessionId) return
+      setTabs(prev => dropRejectedTabs(prev, { [tempSessionId]: reason || true }))
+      toast.warning(`${t('scan.sessionRejected')}${reason ? `: ${reason}` : ''}`)
+    }
+    window.addEventListener('dropscan:session-rejected', onRejected)
+    return () => window.removeEventListener('dropscan:session-rejected', onRejected)
+  }, [t, toast])
 
   /* Server-only actions cannot run against a session (or guide) that only exists offline */
   const requireServerSession = (tab, guiaId = null) => {
@@ -963,6 +980,12 @@ export default function Escaneo() {
     const tab = tabs.find(t => t.tabId === tabId)
     if (!tab) return
     if (!tab.session) { removeTab(tabId); return }
+    // An offline tab whose create is gone from the queue (or was rejected) can never sync: close it locally.
+    const { queue, rejectedSessions } = useOfflineStore.getState()
+    if (isOfflineSessionId(tab.session.id) && canCloseOfflineTabLocally(queue, tab.session.id, rejectedSessions)) {
+      removeTab(tabId)
+      return
+    }
     if (!requireServerSession(tab)) return
     const hasData = (tab.tarima?.cantidad_guias || 0) > 0
     if (!hasData) {

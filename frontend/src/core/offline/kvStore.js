@@ -4,6 +4,18 @@ const STORE = 'kv';
 const memory = new Map();
 let dbPromise = null;
 
+/** Moves the in-memory fallback entries into IndexedDB; entries that fail stay in memory. */
+async function flushMemory(db) {
+  for (const [key, value] of [...memory.entries()]) {
+    try {
+      await request(db, 'readwrite', (store) => store.put(value, key));
+      memory.delete(key);
+    } catch {
+      // Keep it in memory; the next successful open retries.
+    }
+  }
+}
+
 function openDb() {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null);
   if (dbPromise) return dbPromise;
@@ -20,11 +32,15 @@ function openDb() {
         // A closed connection (browser eviction, version change) must not be reused.
         db.onclose = () => { dbPromise = null; };
         db.onversionchange = () => { db.close(); dbPromise = null; };
-        resolve(db);
+        // Writes made while IndexedDB was unavailable must not stay memory-only.
+        flushMemory(db).then(() => resolve(db), () => resolve(db));
       };
-      req.onerror = () => resolve(null);
-      req.onblocked = () => resolve(null);
+      // A failed open must not stick for the page lifetime: let a later call retry.
+      const fail = () => { dbPromise = null; resolve(null); };
+      req.onerror = fail;
+      req.onblocked = fail;
     } catch {
+      dbPromise = null;
       resolve(null);
     }
   });
@@ -39,6 +55,11 @@ function request(db, mode, run) {
     tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error);
   });
+}
+
+/** @returns {Promise<boolean>} false when data would only live in memory */
+export async function isPersistentStorage() {
+  return (await openDb()) !== null;
 }
 
 export async function kvGet(key) {

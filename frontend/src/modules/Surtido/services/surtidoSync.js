@@ -1,5 +1,6 @@
 import { useSurtidoStore } from '../stores/surtidoStore'
 import { useOfflineStore } from '../../../core/stores/offlineStore'
+import { getCurrentOwner, isReplayableBy } from '../../../core/offline/currentOwner'
 import { createScanSession, updateScanSession, addScanEvent, addManualScanEvent } from './surtidoService'
 
 /**
@@ -58,7 +59,18 @@ function isOrphanedPendingItem(item) {
 let syncInProgress = false
 
 export async function syncSurtidoPendingQueue(onSessionRemap) {
-  const queue = useSurtidoStore.getState().pendingSync
+  // Per-item ownership: replay only the current user's items. Unstamped items are
+  // legacy data (persisted, or written by Validacion.jsx directly, before stamping
+  // existed): the first sync of a user adopts them once and stamps them.
+  const owner = getCurrentOwner()
+  if (owner) {
+    useSurtidoStore.setState((state) => ({
+      pendingSync: state.pendingSync.some((i) => !i.owner)
+        ? state.pendingSync.map((i) => (i.owner ? i : { ...i, owner }))
+        : state.pendingSync,
+    }))
+  }
+  const queue = useSurtidoStore.getState().pendingSync.filter((i) => isReplayableBy(i, owner))
   if (queue.length === 0 || syncInProgress || useOfflineStore.getState().status === 'offline') {
     return { synced: 0, rejected: 0, pending: queue.length }
   }

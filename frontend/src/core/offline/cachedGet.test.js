@@ -53,6 +53,12 @@ describe('cachedGet', () => {
     await expect(cachedGet('srv', async () => { throw err; })).rejects.toBe(err);
   });
 
+  it('falls back to the snapshot on 503 from an overloaded backend', async () => {
+    await cachedGet('busy', async () => 'cached');
+    const err = Object.assign(new Error('Unavailable'), { response: { status: 503 } });
+    expect(await cachedGet('busy', async () => { throw err; })).toBe('cached');
+  });
+
   it('getSnapshotMeta and readSnapshot expose the stored snapshot', async () => {
     expect(await getSnapshotMeta('meta')).toBeNull();
     expect(await readSnapshot('meta')).toBeUndefined();

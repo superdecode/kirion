@@ -47,6 +47,10 @@ function makeFingerprint(payload) {
 export function captureErrorEvent(input = {}) {
   const token = getToken()
   if (!token) return
+  // Nothing can be delivered without a network, and the failed POST only adds console noise.
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+  // Never report failures of the telemetry endpoint itself.
+  if (String(input.api_url || '').includes('/support/error-event')) return
 
   const payload = {
     source: input.source || 'frontend',

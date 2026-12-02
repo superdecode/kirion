@@ -1,4 +1,5 @@
 import { useRef, useEffect, useState, useCallback } from 'react'
+import { pruneOrderSnapshots } from '../../../core/services/pruneOrderSnapshots'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -312,6 +313,8 @@ function MobileSessionPicker({ tabs, activeTabId, onSelect, onClose, onCloseTab,
 const INACTIVITY_MS = 30 * 60 * 1000
 
 export default function EscanearRecepcion() {
+  // Old per-order snapshots (48 h) are pruned once per mount; failures are irrelevant.
+  useEffect(() => { pruneOrderSnapshots().catch(() => {}) }, [])
   const { t } = useI18nStore()
   const navigate = useNavigate()
   const location = useLocation()

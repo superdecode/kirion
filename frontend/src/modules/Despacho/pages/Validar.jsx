@@ -7,13 +7,16 @@ import { useToastStore } from '../../../core/stores/toastStore'
 import { useAuthStore } from '../../../core/stores/authStore'
 import { useI18nStore } from '../../../core/stores/i18nStore'
 import UserMenu from '../../../core/components/layout/UserMenu'
+import OfflineToggleButton from '../../../core/components/common/OfflineToggleButton'
 import { useNavStore } from '../../../core/stores/navStore'
 import FolioTypeModal from '../components/FolioTypeModal'
 import ValidarPorOrden from '../components/ValidarPorOrden'
 import ValidarPorDestino from '../components/ValidarPorDestino'
+import { pruneOrderSnapshots } from '../../../core/services/pruneOrderSnapshots'
+import RejectedFolioPanel from '../components/RejectedFolioPanel'
 import { createFolio, getConductores, getUnidades, getOutboundList } from '../services/despachoService'
 import { useOfflineStore } from '../../../core/stores/offlineStore'
-import { applyFolioRemap, applyFolioRemaps, isOfflineFolioId } from '../utils/offlineFolio'
+import { applyFolioRemap, applyFolioRemaps, isOfflineFolioId, isRejectedFolio } from '../utils/offlineFolio'
 
 const TABS_KEY = 'kirion_despacho_tabs'
 const ACTIVE_TAB_KEY = 'kirion_despacho_active_tab'
@@ -144,6 +147,8 @@ function MobileSessionPicker({ tabs, activeTabId, onSelect, onClose, onCloseTab,
 }
 
 export default function Validar() {
+  // Old per-order snapshots (48 h) are pruned once per mount; failures are irrelevant.
+  useEffect(() => { pruneOrderSnapshots().catch(() => {}) }, [])
   const { addToast } = useToastStore()
   const { t } = useI18nStore()
   const { canWrite } = useAuthStore()
@@ -168,6 +173,8 @@ export default function Validar() {
     return tabs[0]?.id ?? null
   })
 
+  const rejectedFolios = useOfflineStore((s) => s.rejectedFolios)
+  const rejectionState = { rejectedFolios }
   const [showTypeModal, setShowTypeModal] = useState(false)
   const [mobilePickerOpen, setMobilePickerOpen] = useState(false)
 
@@ -295,7 +302,7 @@ export default function Validar() {
       if (isOfflineFolioId(folio.id)) {
         addToast(t('desp.validar.folioOfflineCreado'), 'info')
       } else {
-        addToast(`Folio ${folio.folio_numero} creado`, 'success')
+        addToast(t('desp.folio.created').replace('{folio}', String(folio.folio_numero)), 'success')
       }
     },
     onError: (err) => addToast(err?.response?.data?.error || 'Error creando folio', 'error'),
@@ -336,6 +343,8 @@ export default function Validar() {
             <span className="inline-flex h-2 w-2 rounded-full bg-primary-500" />
             {tabs.length > 0 ? `${tabs.length}/${MAX_TABS} sesiones` : t('desp.validar.empty.modos')}
           </div>
+
+          <OfflineToggleButton />
 
           <div className="shrink-0">
             <UserMenu compact />
@@ -461,7 +470,9 @@ export default function Validar() {
         <div className="flex-1 min-h-0 overflow-hidden">
           {tabs.map(tab => (
             <div key={tab.id} className={tab.id === activeTabId ? 'h-full flex flex-col' : 'hidden'}>
-              {tab.tipo === 'por_destino' ? (
+              {isRejectedFolio(rejectionState, tab.folioId) ? (
+                <RejectedFolioPanel folioId={tab.folioId} onClose={() => closeTab(tab.id)} />
+              ) : tab.tipo === 'por_destino' ? (
                 <ValidarPorDestino folioId={tab.folioId} />
               ) : (
                 <div className="flex-1 overflow-y-auto px-3 py-3 sm:px-5 sm:py-4">

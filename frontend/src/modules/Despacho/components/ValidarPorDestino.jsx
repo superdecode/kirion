@@ -8,6 +8,7 @@ import {
 } from 'lucide-react'
 import ScanInputBar from '../../Shared/Wms/ScanInputBar'
 import { useOfflineStore } from '../../../core/stores/offlineStore'
+import { keepOnScreenWhenOffline } from '../../../core/services/offlineQueryGuard'
 import Modal from '../../../core/components/common/Modal'
 import LoadingSpinner from '../../../core/components/common/LoadingSpinner'
 import { useToastStore } from '../../../core/stores/toastStore'
@@ -289,6 +290,7 @@ export default function ValidarPorDestino({ folioId }) {
   const [lookupResult, setLookupResult] = useState(null)
   const [addForm, setAddForm] = useState({ outbound_order_no: '', destinatario: '', bultos: '', bultos_esperados: null, outbound_date: null })
   const networkOffline = useOfflineStore((s) => s.status === 'offline')
+  const connectionDown = useOfflineStore((s) => s.status === 'offline' || s.quality === 'degraded')
   // A folio created offline has no server id yet: its scans always queue
   const isTempFolio = isOfflineFolioId(folioId)
   const isOffline = networkOffline || isTempFolio
@@ -298,7 +300,7 @@ export default function ValidarPorDestino({ folioId }) {
 
   const { data: folioData, isLoading: loadingFolio } = useQuery({
     queryKey: ['despacho-folio', folioId],
-    queryFn: () => getFolio(folioId),
+    queryFn: ({ queryKey }) => keepOnScreenWhenOffline(qc, queryKey, () => useOfflineStore.getState().status === 'offline', () => getFolio(folioId)),
     enabled: !!folioId,
     staleTime: 30_000,
     // Offline the service answers from the snapshot; only server errors retry
@@ -315,12 +317,15 @@ export default function ValidarPorDestino({ folioId }) {
 
   const { data: scansData, isLoading: loadingScans } = useQuery({
     queryKey: ['despacho-folio-scans', folioId],
-    queryFn: () => getFolioScans(folioId),
+    queryFn: ({ queryKey }) => keepOnScreenWhenOffline(qc, queryKey, () => useOfflineStore.getState().status === 'offline', () => getFolioScans(folioId)),
     enabled: !!folioId,
     networkMode: 'always',
-    retry: (count, err) => !!err?.response && count < 3,
+    // api.js already retries a 503 once; stacking 3 more retries per poll floods an
+    // overloaded backend. Retry only other server errors, and only once.
+    retry: (count, err) => !!err?.response && err.response.status !== 503 && count < 1,
     staleTime: 10_000,
-    refetchInterval: addScanPendingCount > 0 ? false : 15_000,
+    // Skip polling while a scan is in flight or while the device/backend is unreachable.
+    refetchInterval: (addScanPendingCount > 0 || connectionDown) ? false : 30_000,
   })
 
   const folio = folioData?.folio
@@ -668,7 +673,7 @@ export default function ValidarPorDestino({ folioId }) {
           payload: { folioId, body },
         })
         setPendingOfflineScans(p => [...p, { code: body?.codigo_caja, matchedOrderNo: body?.matched_order_no }])
-        addToast(`Conexión inestable: ${body?.codigo_caja} se enviará al recuperar conexión`, 'warning')
+        addToast(t('desp.offline.unstableQueued').replace('{code}', String(body?.codigo_caja)), 'warning')
         setTimeout(() => focusScan(), 50)
         return
       }
@@ -903,7 +908,7 @@ export default function ValidarPorDestino({ folioId }) {
     if (isOffline) {
       useOfflineStore.getState().enqueueModule({ type: 'despacho_folio_scan', payload: { folioId, body: payload } })
       setPendingOfflineScans(p => [...p, { code: payload?.codigo_caja, matchedOrderNo: payload?.matched_order_no ?? null }])
-      addToast(`Offline: ${payload?.codigo_caja}, se enviará al recuperar conexión`, 'info')
+      addToast(t('desp.offline.queued').replace('{code}', String(payload?.codigo_caja)), 'info')
       return
     }
     const matchedOrderNo = payload?.matched_order_no
@@ -984,7 +989,7 @@ export default function ValidarPorDestino({ folioId }) {
             },
           },
         })
-        addToast(`Offline: SKU ${code} — se enviará al recuperar conexión`, 'info')
+        addToast(t('desp.offline.queuedSku').replace('{code}', String(code)), 'info')
         setPendingSku(null)
       } else {
         // Online, but the box insert this SKU belongs to hasn't come back from the
@@ -1040,7 +1045,7 @@ export default function ValidarPorDestino({ folioId }) {
           payload: { folioId, body: relabelPayload },
         })
         setPendingOfflineScans(p => [...p, { code, matchedOrderNo: pendingRelabel.matchedOrderNo }])
-        addToast(`Offline: ${code} — se enviará al recuperar conexión`, 'info')
+        addToast(t('desp.offline.queued').replace('{code}', String(code)), 'info')
       } else {
         // scanId gets attached to pendingSku from the mutation's own onSuccess
         // once this insert lands — see doAddScan above.
@@ -1143,7 +1148,7 @@ export default function ValidarPorDestino({ folioId }) {
             payload: { folioId, body: { codigo_caja: code, tarima_ref: currentTarimaRef, matched_order_no: matchedOrderNo, ...relabelFlag } },
           })
           setPendingOfflineScans(p => [...p, { code, matchedOrderNo }])
-          addToast(`Offline: ${code} — se enviará al recuperar conexión`, 'info')
+          addToast(t('desp.offline.queued').replace('{code}', String(code)), 'info')
         } else {
           // scanId gets attached to pendingSku from the mutation's own onSuccess
           // once this insert lands — see doAddScan above.
@@ -1160,7 +1165,7 @@ export default function ValidarPorDestino({ folioId }) {
         payload: { folioId, body: offlineBody },
       })
       setPendingOfflineScans(p => [...p, { code, matchedOrderNo }])
-      addToast(`Offline: ${code} — se enviará al recuperar conexión`, 'info')
+      addToast(t('desp.offline.queued').replace('{code}', String(code)), 'info')
       return
     }
 

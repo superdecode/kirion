@@ -1,4 +1,4 @@
-import { useEffect, useCallback } from 'react'
+import { useEffect, useCallback, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { CloudOff, RefreshCw, AlertCircle, PlugZap, WifiOff } from 'lucide-react'
 import { useOfflineStore } from '../../stores/offlineStore'
@@ -7,7 +7,8 @@ import { syncOfflineQueue, syncModuleQueue } from '../../services/offlineSync'
 import { syncSurtidoPendingQueue } from '../../../modules/Surtido/services/surtidoSync'
 import { useSurtidoStore } from '../../../modules/Surtido/stores/surtidoStore'
 import { useI18nStore } from '../../stores/i18nStore'
-import PrepareOfflineButton from './PrepareOfflineButton'
+import PendingItemsModal from './PendingItemsModal'
+import { usePendingItems } from '../../hooks/usePendingItems'
 
 export default function ConnectionBanner() {
   const { t } = useI18nStore()
@@ -25,6 +26,9 @@ export default function ConnectionBanner() {
   const syncing = useOfflineStore((s) => s.syncing)
   const syncError = useOfflineStore((s) => s.lastSyncError)
   const degraded = status === 'online' && quality === 'degraded'
+  // Rejected (dead letter) and other-user items must stay reachable until the user decides.
+  const { total: attentionCount } = usePendingItems()
+  const [pendingOpen, setPendingOpen] = useState(false)
 
   const handleSync = useCallback(async () => {
     const [r1, r2, r3] = await Promise.all([syncOfflineQueue(), syncModuleQueue(), syncSurtidoPendingQueue()])
@@ -73,11 +77,10 @@ export default function ConnectionBanner() {
     return () => window.removeEventListener('dropscan:session-remap', onRemap)
   }, [])
 
-  const showBanner = status === 'offline' || degraded || queueLen > 0 || syncError
+  const showBanner = status === 'offline' || degraded || queueLen > 0 || syncError || attentionCount > 0
 
   return (
     <>
-    {status === 'online' && !showBanner && <PrepareOfflineButton variant="strip" />}
     <AnimatePresence>
       {showBanner && (
         <motion.div
@@ -90,7 +93,7 @@ export default function ConnectionBanner() {
           <div className={`flex items-center gap-2 px-3 py-1.5 text-xs font-semibold ${
             status === 'offline'
               ? 'bg-red-900 text-white'
-              : degraded || syncError
+              : degraded || syncError || (attentionCount > 0 && queueLen === 0)
                 ? 'bg-amber-100 text-amber-900 border-b border-amber-200'
                 : 'bg-emerald-700 text-white'
           }`}>
@@ -98,7 +101,7 @@ export default function ConnectionBanner() {
               <CloudOff className="w-3.5 h-3.5 shrink-0 animate-pulse" />
             ) : degraded ? (
               <WifiOff className="w-3.5 h-3.5 shrink-0" />
-            ) : syncError ? (
+            ) : syncError || (attentionCount > 0 && queueLen === 0) ? (
               <AlertCircle className="w-3.5 h-3.5 shrink-0" />
             ) : (
               <PlugZap className="w-3.5 h-3.5 shrink-0" />
@@ -108,9 +111,18 @@ export default function ConnectionBanner() {
                 ? (manualOffline ? t('connection.manualOffline') : t('connection.offline'))
                 : degraded ? t('connection.degraded')
                 : syncError ? `${t('connection.syncError')}${syncError}`
+                : (attentionCount > 0 && queueLen === 0) ? t('connection.rejectedNotice')
                 : t('connection.restored')}
               {queueLen > 0 && ` · ${queueLen} ${t('connection.pending')}`}
             </span>
+            {attentionCount > 0 && (
+              <button
+                onClick={() => setPendingOpen(true)}
+                className="shrink-0 px-2 py-0.5 rounded bg-black/10 hover:bg-black/20 transition-colors text-[11px] font-bold"
+              >
+                <AlertCircle className="w-3 h-3 inline mr-1" />{t('connection.rejectedButton').replace('{count}', String(attentionCount))}
+              </button>
+            )}
             {degraded && (
               <button
                 onClick={() => useOfflineStore.getState().enableManualOffline('connection_degraded')}
@@ -135,14 +147,12 @@ export default function ConnectionBanner() {
                 <RefreshCw className="w-3 h-3 inline mr-1" />{t('connection.sync')}
               </button>
             )}
-            {status === 'online' && (
-              <PrepareOfflineButton variant="banner" tone={degraded || syncError ? 'light' : 'dark'} />
-            )}
             {syncing && <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin shrink-0" />}
           </div>
         </motion.div>
       )}
     </AnimatePresence>
+    <PendingItemsModal isOpen={pendingOpen} onClose={() => setPendingOpen(false)} />
     </>
   )
 }

@@ -36,6 +36,9 @@ import ValidacionTypeModal from '../components/ValidacionTypeModal'
 import { loadDraft, clearDraft as clearLoteDraft } from '../hooks/useLoteDraft'
 import ValidarPorLote from '../components/ValidarPorLote'
 import { useOfflineStore } from '../../../core/stores/offlineStore'
+import api from '../../../core/services/api'
+import { probeBackend } from '../../../core/offline/connectionMonitor'
+import { retryOutcome } from '../utils/retryConnection'
 import { syncSurtidoPendingQueue, isOfflineSessionId } from '../services/surtidoSync'
 
 const SCANNER_TOTAL_MS = 2000       // base budget first-char→Enter for scanner barcodes
@@ -2358,12 +2361,19 @@ const { data: reasonsData } = useQuery({
     if (retryingConnection) return
     setRetryingConnection(true)
     try {
-      // fetchQuery is a plain fetch with no offline stale-fallback (unlike refreshSheet/
-      // loadSheet, which deliberately swallow failures to serve cached rows) — it's the
-      // real connectivity probe, and populates the reasons cache in the same round trip.
-      // Only flip to "online" once this genuinely succeeds.
-      await qc.fetchQuery({ queryKey: ['wms-manual-entry-reasons'], queryFn: getManualEntryReasons })
-      useOfflineStore.getState().setOnline()
+      // getManualEntryReasons answers from a snapshot while offline, so it proves
+      // nothing: probe the health route with a plain fetch and require res.ok.
+      const { reachable } = await probeBackend(api.defaults.baseURL)
+      const store = useOfflineStore.getState()
+      const outcome = retryOutcome({ reachable, manualOffline: store.manualOffline })
+      if (outcome === 'unreachable') throw new Error('backend unreachable')
+      if (outcome === 'stay_manual') {
+        toast.info(t('connection.manualOffline'))
+        return
+      }
+      if (outcome === 'leave_manual') store.disableManualOffline()
+      else store.setOnline()
+      qc.invalidateQueries({ queryKey: ['wms-manual-entry-reasons'] })
       // Only refresh the order's box list/count before a session exists. Once scanning
       // is underway, re-fetching here would silently change totalExpected under an
       // operator who may already be at 100% — reported as "now it asks for more boxes

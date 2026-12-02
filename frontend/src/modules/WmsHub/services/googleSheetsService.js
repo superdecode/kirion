@@ -1,4 +1,5 @@
 import api from '../../../core/services/api'
+import { kvGet, kvSet } from '../../../core/offline/kvStore'
 import { normalizeCodeFast } from '../../Shared/Wms/normalizeCode'
 
 // ── Cache ──────────────────────────────────────────────────────────────────
@@ -13,12 +14,16 @@ const OUTBOUND_RECORD_CACHE_LIMIT = 1000
 // nothing to fall back to. Generous TTL: this is a last-resort fallback used only when a
 // live fetch fails, not a substitute for it, so staleness just means "yesterday's data
 // is better than none" rather than something served under normal conditions.
-const OUTBOUND_ROWS_CACHE_KEY = 'kirion_wmshub_outbound_rows_v1'
+// Rows live in IndexedDB (kvStore) under the snap: prefix so clearSnapshots() removes them
+// on logout. localStorage (~5 MB) could not hold a big sheet. The legacy localStorage key
+// is ignored on read and removed once the new write succeeds.
+const OUTBOUND_ROWS_CACHE_KEY = 'snap:wmshub-outbound-rows'
+const LEGACY_OUTBOUND_ROWS_KEY = 'kirion_wmshub_outbound_rows_v1'
 const OUTBOUND_ROWS_CACHE_TTL = 24 * 60 * 60 * 1000
 
-function readOutboundRowsCache() {
+async function readOutboundRowsCache() {
   try {
-    const cached = JSON.parse(localStorage.getItem(OUTBOUND_ROWS_CACHE_KEY) || 'null')
+    const cached = await kvGet(OUTBOUND_ROWS_CACHE_KEY)
     if (!cached?.rows?.length || Date.now() - cached.ts > OUTBOUND_ROWS_CACHE_TTL) return null
     return cached.rows
   } catch {
@@ -26,12 +31,43 @@ function readOutboundRowsCache() {
   }
 }
 
-function writeOutboundRowsCache(rows) {
+// Structured-cloning tens of MB blocks the main thread, so non-strict loads write only
+// when a cheap signature changed, and at most once per interval. Strict loads always write.
+const OUTBOUND_PERSIST_MIN_INTERVAL = 10 * 60 * 1000
+const persisted = { signature: null, at: 0 }
+
+const rowKey = (row) => (Array.isArray(row) ? row.join('\u0001') : String(row ?? ''))
+
+export function outboundRowsSignature(rows) {
+  if (!rows?.length) return '0'
+  return `${rows.length}|${rowKey(rows[0])}|${rowKey(rows[Math.floor(rows.length / 2)])}|${rowKey(rows[rows.length - 1])}`
+}
+
+export function resetOutboundPersistState() {
+  persisted.signature = null
+  persisted.at = 0
+}
+
+async function writeOutboundRowsCache(rows) {
   try {
-    localStorage.setItem(OUTBOUND_ROWS_CACHE_KEY, JSON.stringify({ ts: Date.now(), rows }))
+    await kvSet(OUTBOUND_ROWS_CACHE_KEY, { ts: Date.now(), rows })
   } catch {
     // Storage quota should never block live WMS data — offline fallback is best-effort.
+    return false
   }
+  persisted.signature = outboundRowsSignature(rows)
+  persisted.at = Date.now()
+  try { localStorage.removeItem(LEGACY_OUTBOUND_ROWS_KEY) } catch {}
+  return true
+}
+
+// Fire-and-forget for warm and non-strict loads: never awaited by the caller.
+function persistOutboundRowsIfChanged(rows) {
+  if (persisted.signature !== null) {
+    if (Date.now() - persisted.at < OUTBOUND_PERSIST_MIN_INTERVAL) return
+    if (outboundRowsSignature(rows) === persisted.signature) return
+  }
+  void writeOutboundRowsCache(rows)
 }
 
 const cache = {
@@ -458,7 +494,7 @@ async function warmFullSheet(type) {
       // too, not just loadSheet's own forceRefresh path, otherwise a cold reload while
       // offline has nothing in OUTBOUND_ROWS_CACHE_KEY to fall back to even though the
       // full sheet was already fetched once this session.
-      if (type === 'outbound') writeOutboundRowsCache(rows)
+      if (type === 'outbound') persistOutboundRowsIfChanged(rows)
       notifySheetCache(type)
     }
   } catch {
@@ -527,7 +563,14 @@ async function loadSheet(type, forceRefresh = false, strict = false) {
     const partial = !forceRefresh && !requiresFullDataset
     cache[type] = { data: rows, ts: now, partial }
     if (partial) warmFullSheet(type)
-    else if (type === 'outbound') writeOutboundRowsCache(rows)
+    else if (type === 'outbound') {
+      if (strict) {
+        // A strict load prepares offline work: unsaved rows would be lost on reload.
+        if (!(await writeOutboundRowsCache(rows))) throw new Error('NOT_STORED')
+      } else {
+        persistOutboundRowsIfChanged(rows)
+      }
+    }
     notifySheetCache(type)
     return rows
   } catch (err) {
@@ -537,7 +580,7 @@ async function loadSheet(type, forceRefresh = false, strict = false) {
     // reaches fetchSheetAsCSV — fall back to the persisted rows from the last
     // successful full load instead of hard-failing with nothing to match scans against.
     if (type === 'outbound') {
-      const persisted = readOutboundRowsCache()
+      const persisted = await readOutboundRowsCache()
       if (persisted) {
         cache.outbound = { data: persisted, ts: 0, partial: false }
         return persisted
@@ -590,8 +633,10 @@ export async function testSheetUrl(url, type = 'outbound') {
   }
 }
 
-export async function getInventoryList() {
-  const rows = await loadSheet('inventory')
+export async function getInventoryList({ forceFresh = false } = {}) {
+  const rows = forceFresh
+    ? await loadSheet('inventory', true, true)
+    : await loadSheet('inventory')
   const [headerRow, ...dataRows] = rows
   const map = buildHeaderMap(headerRow, INVENTORY_ALIASES)
   const records = dataRows

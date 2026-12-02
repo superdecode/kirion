@@ -143,3 +143,16 @@ describe('guardServerAction', () => {
     expect(fn).toHaveBeenCalledWith('x', 2)
   })
 })
+
+import { isRejectedFolio as _isRejectedFolio, rejectedFolioInfo as _rejectedFolioInfo } from './offlineFolio'
+
+describe('isRejectedFolio', () => {
+  it('reads rejectedFolios and names the existing folio', () => {
+    const store = { rejectedFolios: { 'offline-f-1': 'dup' }, rejectedFolioNumeros: { 'offline-f-1': 'F-9' } }
+    expect(_isRejectedFolio(store, 'offline-f-1')).toBe(true)
+    expect(_isRejectedFolio(store, 'offline-f-2')).toBe(false)
+    expect(_isRejectedFolio({}, null)).toBe(false)
+    expect(_rejectedFolioInfo(store, 'offline-f-1')).toEqual({ reason: 'dup', existingFolioNumero: 'F-9' })
+    expect(_rejectedFolioInfo(store, 'x')).toBeNull()
+  })
+})

@@ -22,12 +22,17 @@ import { useI18nStore } from '../../../core/stores/i18nStore'
 import { useToastStore } from '../../../core/stores/toastStore'
 import { fmtDateTime, fmtDate, fmtTimeShort, getToday, subtractDays, toDateKey } from '../../../core/utils/dateFormat'
 import { getTimeBounds } from '../utils/timeBounds'
+import { dateRangeForImportedFilter } from '../utils/importedDateRange'
 import {
   getInventorySessions, getInventorySession, deleteInventorySession,
   createInventoryScan, updateInventoryScan, deleteInventoryScan, checkInventoryDuplicates,
   updateInventorySession, getInventorySessionsExportDetail,
 } from '../services/inventarioService'
 import { generateCodeVariations } from '../../Shared/Wms/normalizeCode'
+import ImportRecordsButton from '../../../core/import/ImportRecordsButton'
+import ImportedFilterToggle from '../../../core/import/ImportedFilterToggle'
+import ImportedMark from '../../../core/import/ImportedMark'
+import { inventoryImportDefinition } from '../import/inventoryImportDefinition'
 import QuickCodeSearchModal from '../components/QuickCodeSearchModal'
 import InventarioUbicacionesModal from '../../Devoluciones/components/InventarioUbicacionesModal'
 import { getUbicacionesAdmin, searchUbicaciones, createUbicacion, updateUbicacion, deleteUbicacion } from '../../WmsHub/services/wmsHubService'
@@ -968,6 +973,7 @@ function DetailModal({ session, isOpen, onClose, initialTab = 'detallado', initi
 
 const today = getToday()
 const thirtyDaysAgo = subtractDays(today, 30)
+const DEFAULT_DATE_RANGE = Object.freeze({ from: thirtyDaysAgo, to: today, preset: '30' })
 
 export default function InventarioRegistros() {
   const { t } = useI18nStore()
@@ -976,6 +982,8 @@ export default function InventarioRegistros() {
   const toast = useToastStore.getState()
   const qc = useQueryClient()
   const canCreate = hasPermission('inventario.escaneo', 'crear')
+  // Imports cannot be undone, so they need the same level as deleting a record.
+  const canImport = hasPermission('inventario.registros', 'eliminar')
   const canQuickSearch = hasPermission('inventario.registros', 'ver') || hasPermission('inventario.escaneo', 'ver')
   const canExport = hasPermission('inventario.registros', 'editar')
   const canEdit = hasPermission('inventario.registros', 'actualizar')
@@ -998,6 +1006,8 @@ export default function InventarioRegistros() {
   const [datePreset, setDatePreset] = useState('30')
   const [searchInput, setSearchInput] = useState('')
   const [search, setSearch] = useState('')
+  const [importedOnly, setImportedOnly] = useState(false)
+  const rangeBeforeImportedRef = useRef(null)
   const [showQuickSearch, setShowQuickSearch] = useState(false)
   const [scannerOpen, setScannerOpen] = useState(false)
   const [showManageUbicaciones, setShowManageUbicaciones] = useState(false)
@@ -1009,6 +1019,7 @@ export default function InventarioRegistros() {
     date_from: dateFrom || undefined,
     date_to: dateTo || undefined,
     q: search || undefined,
+    imported: importedOnly ? 1 : undefined,
   }
 
   const { data, isLoading } = useQuery({
@@ -1056,12 +1067,20 @@ export default function InventarioRegistros() {
 
   const headerActions = (
     <div className="flex items-center gap-2 flex-wrap justify-end">
+      {canImport && (
+        <ImportRecordsButton
+          definition={inventoryImportDefinition}
+          onImported={() => qc.invalidateQueries({ queryKey: ['wms-inventory-sessions'] })}
+        />
+      )}
       <button
         type="button"
         onClick={() => setShowManageUbicaciones(true)}
         className="btn-ghost text-xs flex items-center gap-1.5"
+        title={t('common.manage_locations')}
+        aria-label={t('common.manage_locations')}
       >
-        <LayoutGrid className="w-3.5 h-3.5" /> {t('common.manage_locations')}
+        <LayoutGrid className="w-3.5 h-3.5" /> <span className="hidden sm:inline">{t('common.manage_locations')}</span>
       </button>
       {canQuickSearch && (
         <button
@@ -1078,7 +1097,7 @@ export default function InventarioRegistros() {
     </div>
   )
 
-  const hasActiveFilters = scanTypeFilter || filterOperators.length > 0 || dateFrom !== thirtyDaysAgo || dateTo !== today || !!search
+  const hasActiveFilters = scanTypeFilter || filterOperators.length > 0 || dateFrom !== thirtyDaysAgo || dateTo !== today || !!search || importedOnly
   const resetFilters = () => {
     setScanTypeFilter('')
     setFilterOperators([])
@@ -1087,6 +1106,8 @@ export default function InventarioRegistros() {
     setDatePreset('30')
     setSearchInput('')
     setSearch('')
+    setImportedOnly(false)
+    rangeBeforeImportedRef.current = null
     setPage(1)
   }
 
@@ -1098,6 +1119,20 @@ export default function InventarioRegistros() {
     setDateFrom(start)
     setDateTo(end)
     setDatePreset(String(days))
+    setPage(1)
+  }
+
+  const toggleImported = (next) => {
+    // Al activarlo se recuerda el rango vigente para devolverlo al apagarlo.
+    if (next && !importedOnly) {
+      rangeBeforeImportedRef.current = { from: dateFrom, to: dateTo, preset: datePreset }
+    }
+    const range = dateRangeForImportedFilter(next, DEFAULT_DATE_RANGE, rangeBeforeImportedRef.current)
+    if (!next) rangeBeforeImportedRef.current = null
+    setImportedOnly(next)
+    setDateFrom(range.from)
+    setDateTo(range.to)
+    setDatePreset(range.preset)
     setPage(1)
   }
 
@@ -1288,6 +1323,11 @@ export default function InventarioRegistros() {
                 <option value="clasificacion">{t('inventario.escaneo.type_clasificacion')}</option>
               </select>
 
+              <ImportedFilterToggle
+                active={importedOnly}
+                onToggle={toggleImported}
+              />
+
               {operatorOptions.length > 0 && (
                 <MultiSelect
                   value={filterOperators}
@@ -1477,6 +1517,7 @@ export default function InventarioRegistros() {
                                   : <Copy size={13} />}
                               </button>
                             </div>
+                            <ImportedMark record={r} />
                           </td>
                           <td className="table-cell">
                             <span className={`badge text-xs font-semibold ${

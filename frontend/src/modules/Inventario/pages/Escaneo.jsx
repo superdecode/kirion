@@ -31,8 +31,9 @@ import { classifyItem, resolveSwap } from '../utils/classify'
 import { playSound, initAudio } from '../../Shared/Wms/playSound'
 import {
   appendInventorySession, checkInventoryDuplicates, getUbicacionActivity, saveInventorySession,
+  getInventarioUbicaciones, findUbicacionInSnapshot,
 } from '../services/inventarioService'
-import { getUbicaciones, createUbicacion, searchUbicaciones } from '../../WmsHub/services/wmsHubService'
+import { createUbicacion, searchUbicaciones } from '../../WmsHub/services/wmsHubService'
 import { refreshSheet, getCacheTimestamp, getCacheStatus, getSheetUrls } from '../../WmsHub/services/googleSheetsService'
 import { fmtDateTime, toDateKey } from '../../../core/utils/dateFormat'
 import QuickCodeSearchModal from '../components/QuickCodeSearchModal'
@@ -169,7 +170,7 @@ async function resolveUbicacionByCode(val, ubicaciones) {
     const { data } = await searchUbicaciones(val, 'inventario')
     return (data ?? []).find((u) => matchesUbicacionCode(u, norm)) ?? null
   } catch {
-    return null
+    return findUbicacionInSnapshot(val).catch(() => null)
   }
 }
 
@@ -1874,7 +1875,8 @@ export default function Escaneo() {
   })
   const { data: ubicacionesData } = useQuery({
     queryKey: ['wms-ubicaciones', 'inventario'],
-    queryFn: () => getUbicaciones('inventario'),
+    queryFn: () => getInventarioUbicaciones(),
+    networkMode: 'always',
     staleTime: STALE.CATALOG,
   })
   useEffect(() => {

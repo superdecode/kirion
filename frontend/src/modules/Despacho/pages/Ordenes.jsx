@@ -180,7 +180,7 @@ export default function Ordenes() {
   const { data: dispatchData, isLoading: loadingDispatch, isFetching: fetchingDispatch } = useQuery({
     queryKey: ['despacho-ordenes-dispatch'],
     queryFn: getOrdenesDispatch,
-    refetchInterval: 30000,
+    refetchInterval: 60_000,
   })
 
   const { data: conductoresData } = useQuery({ queryKey: ['despacho-conductores'], queryFn: getConductores })

@@ -1,13 +1,17 @@
 import api from './api'
 import { useOfflineStore } from '../stores/offlineStore'
+import { getCurrentOwner, splitByOwner, isReplayableBy } from '../offline/currentOwner'
 import { addScanEvent } from '../../modules/Surtido/services/surtidoService'
 import { saveInventorySession } from '../../modules/Inventario/services/inventarioService'
-import { addOrderScan, addFolioScan, createFolioRemote } from '../../modules/Despacho/services/despachoService'
+import { addOrderScan, addFolioScan, createFolioRemote, folioSnapshotKey } from '../../modules/Despacho/services/despachoService'
 import { FOLIO_SCAN_TYPES, isOfflineFolioId, resolveFolioItem } from '../../modules/Despacho/utils/offlineFolio'
 import { scanCode, relocateScanEvents } from '../../modules/Recepcion/services/recepcionService'
 import { commitPickBatch } from '../../modules/Surtido/services/surtidoService'
 import { startSession, updateGuiaPeso } from '../../modules/DropScan/services/dropscanService'
 import { isOfflineSessionId } from '../../modules/DropScan/utils/offlineSession'
+import { kvDel } from '../offline/kvStore'
+import { tr } from '../utils/tr'
+import { queueItemToLetter, discardSummary } from './offlineRejections'
 
 let syncInProgress = false
 // Both sync loops run in parallel (ConnectionBanner): `syncing` stays true until the last one ends.
@@ -23,10 +27,52 @@ function endSync(store) {
   if (activeSyncs === 0) store.setSyncing(false)
 }
 
+// Resolved when used so a language change applies immediately.
+const foreignQueueError = () => tr('sync.foreignOwner')
+
+/**
+ * Ownership is per item (stamped at enqueue). Only the current user's items are
+ * replayed; items of someone else stay untouched in the queue and visible in the
+ * pending screen. Items without a stamp are legacy data persisted before the
+ * stamp existed: the first sync of a user adopts them once (they are stamped with
+ * that user here) and replays them.
+ * @returns {{ owner: object | null, foreignCount: number }}
+ */
+function prepareOwnership(store) {
+  const owner = getCurrentOwner()
+  store.adoptLegacyItems(owner)
+  const state = useOfflineStore.getState()
+  const foreignCount = splitByOwner([...state.queue, ...state.moduleQueue], owner).foreign.length
+  return { owner, foreignCount }
+}
+
 const isCreateSession = (item) => item.kind === 'create_session'
 
 // 4xx (except 401/429) means the server rejected the request for good.
 const isPermanentRejection = (status) => status >= 400 && status < 500 && status !== 401 && status !== 429
+
+/** Moves a dropped DropScan queue item into deadLetters, then removes it from the live queue. */
+function discardQueueItem(store, item, reason) {
+  store.addDeadLetter(queueItemToLetter(item, reason))
+  store.dequeue(item.id)
+}
+
+/** Moves a dropped module queue item into deadLetters, then removes it from the live queue. */
+function discardModuleItem(store, item, reason) {
+  store.addDeadLetter(queueItemToLetter(item, reason))
+  store.dequeueModule(item.id)
+}
+
+/** Sets the banner error: the summary of discarded items plus any named errors. */
+function publishSyncError(store, errors, discarded) {
+  const parts = discarded > 0 ? [discardSummary(discarded), ...errors] : errors
+  if (parts.length > 0) store.setSyncError(parts.join('; '))
+}
+
+function emitSessionRejected(detail) {
+  if (typeof window === 'undefined') return
+  window.dispatchEvent(new CustomEvent('dropscan:session-rejected', { detail }))
+}
 
 function emitSessionRemap(detail) {
   if (typeof window === 'undefined') return
@@ -38,14 +84,14 @@ function emitSessionRemap(detail) {
  * to the real ids. Returns the temp ids whose creation was rejected (with the
  * reason), or `stop` when a transient failure means the whole sync must wait.
  */
-async function syncSessionCreates(store, items, errors) {
+async function syncSessionCreates(store, items, errors, counters) {
   const rejected = new Map()
   for (const item of items) {
     try {
       const data = await startSession(item.empresa_id, item.canal_id, item.operadorPayload || {})
       const sesion = data?.sesion
       const tarima = data?.tarima_actual || null
-      if (sesion?.id == null) throw new Error('respuesta sin sesión')
+      if (sesion?.id == null) throw new Error(tr('sync.sessionNoResponse'))
       store.dequeue(item.id)
       store.remapQueuedSession({
         tempSessionId: item.tempSessionId,
@@ -59,10 +105,13 @@ async function syncSessionCreates(store, items, errors) {
       const msg = err.response?.data?.error || err.message
       if (isPermanentRejection(status)) {
         rejected.set(item.tempSessionId, msg)
-        store.dequeue(item.id)
+        store.markSessionRejected(item.tempSessionId, msg)
+        discardQueueItem(store, item, msg)
+        counters.discarded++
+        emitSessionRejected({ tempSessionId: item.tempSessionId, reason: msg })
         continue
       }
-      errors.push(`sesión offline: ${msg}`)
+      errors.push(tr('sync.sessionError', { msg }))
       return { rejected, stop: true }
     }
   }
@@ -84,6 +133,11 @@ async function syncSessionCreates(store, items, errors) {
 export async function syncOfflineQueue() {
   const store = useOfflineStore.getState()
   if (syncInProgress || store.queue.length === 0) return { synced: 0, failed: 0, skipped: 0, errors: [] }
+  const { owner, foreignCount } = prepareOwnership(store)
+  if (!useOfflineStore.getState().queue.some((i) => isReplayableBy(i, owner))) {
+    if (foreignCount > 0) store.setSyncError(foreignQueueError())
+    return { synced: 0, failed: 0, skipped: foreignCount, errors: foreignCount > 0 ? [foreignQueueError()] : [] }
+  }
 
   syncInProgress = true
   beginSync(store)
@@ -96,10 +150,11 @@ export async function syncOfflineQueue() {
   const deadSessions = new Set()
   // Sessions with an item that failed for good: later items stay queued, in order.
   const blockedSessions = new Set()
+  const counters = { discarded: 0 }
 
   try {
-    const snapshot = [...store.queue]
-    const { rejected, stop } = await syncSessionCreates(store, snapshot.filter(isCreateSession), errors)
+    const snapshot = useOfflineStore.getState().queue.filter((i) => isReplayableBy(i, owner))
+    const { rejected, stop } = await syncSessionCreates(store, snapshot.filter(isCreateSession), errors, counters)
     if (stop) {
       failed++
       return { synced, failed, skipped, errors }
@@ -123,8 +178,9 @@ export async function syncOfflineQueue() {
 
       if (rejected.has(item.sessionId)) {
         skipped++
-        errors.push(`${item.codigo_guia}: no se pudo crear la sesión offline (${rejected.get(item.sessionId)}) (omitido)`)
-        store.dequeue(item.id)
+        errors.push(tr('sync.guideSessionRejected', { code: item.codigo_guia, reason: rejected.get(item.sessionId) }))
+        discardQueueItem(store, item, tr('sync.reasonSessionRejected', { reason: rejected.get(item.sessionId) }))
+        counters.discarded++
         continue
       }
 
@@ -132,14 +188,16 @@ export async function syncOfflineQueue() {
         // Its create_session was queued after this sync started: leave it for the next run.
         if (liveQueue.some((i) => isCreateSession(i) && i.tempSessionId === item.sessionId)) continue
         skipped++
-        errors.push(`${item.codigo_guia}: sesión offline sin crear (omitido)`)
-        store.dequeue(item.id)
+        errors.push(tr('sync.guideSessionMissing', { code: item.codigo_guia }))
+        discardQueueItem(store, item, tr('sync.reasonSessionMissing'))
+        counters.discarded++
         continue
       }
 
       if (deadSessions.has(item.sessionId)) {
         skipped++
-        store.dequeue(item.id)
+        discardQueueItem(store, item, tr('sync.reasonSessionInvalid'))
+        counters.discarded++
         continue
       }
 
@@ -167,8 +225,9 @@ export async function syncOfflineQueue() {
         if (status === 404 || (status === 400 && msg?.includes('tarima'))) {
           deadSessions.add(item.sessionId)
           skipped++
-          errors.push(`${item.codigo_guia}: sesión/tarima no válida (omitido)`)
-          store.dequeue(item.id)
+          errors.push(tr('sync.guideSessionInvalid', { code: item.codigo_guia }))
+          discardQueueItem(store, item, tr('sync.reasonSessionInvalidMsg', { msg }))
+          counters.discarded++
           continue
         }
 
@@ -198,7 +257,7 @@ export async function syncOfflineQueue() {
     syncInProgress = false
     try {
       endSync(store)
-      if (errors.length > 0) store.setSyncError(errors.join('; '))
+      publishSyncError(store, errors, counters.discarded)
     } catch (finalizeErr) {
       console.error('offline sync finalize failed', finalizeErr?.message)
     }
@@ -209,7 +268,18 @@ export async function syncOfflineQueue() {
 
 let moduleSyncInProgress = false
 
+/** Server message plus the blocking folio number when the 409 names one. */
+function rejectionReason(err, msg) {
+  const folio = err.response?.data?.folio_numero
+  return folio ? tr('sync.withFolio', { msg, folio }) : msg
+}
+
 const isFolioCreate = (item) => item.type === 'despacho_create_folio'
+
+function emitFolioRejected(detail) {
+  if (typeof window === 'undefined') return
+  window.dispatchEvent(new CustomEvent('despacho:folio-rejected', { detail }))
+}
 
 function emitFolioRemap(detail) {
   if (typeof window === 'undefined') return
@@ -226,6 +296,8 @@ async function syncFolioCreate(store, item) {
   if (folio?.id == null) throw new Error('respuesta sin folio')
   store.remapQueuedFolio({ tempFolioId, folioId: folio.id, folio_numero: folio.folio_numero })
   emitFolioRemap({ tempFolioId, folio })
+  // The temp snapshot is useless once the folio exists under its real id.
+  try { await kvDel(`snap:${folioSnapshotKey(tempFolioId)}`) } catch { /* best effort */ }
 }
 
 /**
@@ -244,10 +316,10 @@ function liveModuleItem(id, rejectedFolios) {
 
   const tempFolioId = item.payload.folioId
   if (rejectedFolios.has(tempFolioId)) {
-    return { item, error: `${folioScanLabel(item)}: no se pudo crear el folio offline (${rejectedFolios.get(tempFolioId)}) (omitido)` }
+    return { item, error: tr('sync.scanFolioRejected', { label: folioScanLabel(item), reason: rejectedFolios.get(tempFolioId) }) }
   }
   if (state.moduleQueue.some((i) => isFolioCreate(i) && i.payload?.tempFolioId === tempFolioId)) return { item: null }
-  return { item, error: `${folioScanLabel(item)}: folio offline sin crear (omitido)` }
+  return { item, error: tr('sync.scanFolioMissing', { label: folioScanLabel(item) }) }
 }
 
 /**
@@ -259,6 +331,11 @@ function liveModuleItem(id, rejectedFolios) {
 export async function syncModuleQueue() {
   const store = useOfflineStore.getState()
   if (moduleSyncInProgress || store.moduleQueue.length === 0) return { synced: 0, failed: 0, errors: [] }
+  const { owner, foreignCount } = prepareOwnership(store)
+  if (!useOfflineStore.getState().moduleQueue.some((i) => isReplayableBy(i, owner))) {
+    if (foreignCount > 0) store.setSyncError(foreignQueueError())
+    return { synced: 0, failed: 0, errors: foreignCount > 0 ? [foreignQueueError()] : [] }
+  }
 
   moduleSyncInProgress = true
   beginSync(store)
@@ -267,13 +344,15 @@ export async function syncModuleQueue() {
   const errors = []
   // tempFolioId -> reason the server rejected its create
   const rejectedFolios = new Map()
+  let discarded = 0
 
   try {
-    for (const { id } of [...store.moduleQueue]) {
+    for (const { id } of useOfflineStore.getState().moduleQueue.filter((i) => isReplayableBy(i, owner))) {
       const { item, error } = liveModuleItem(id, rejectedFolios)
       if (!item) continue
       if (error) {
-        store.dequeueModule(item.id)
+        discardModuleItem(store, item, error)
+        discarded++
         failed++
         errors.push(error)
         continue
@@ -314,10 +393,18 @@ export async function syncModuleQueue() {
         const msg = err.response?.data?.error || err.message
         // 4xx client errors (except 401/429): item is unrecoverable, discard it and report it
         if (isPermanentRejection(status)) {
-          if (isFolioCreate(item)) rejectedFolios.set(item.payload.tempFolioId, msg)
-          store.dequeueModule(item.id)
+          const reason = rejectionReason(err, msg)
+          if (isFolioCreate(item)) {
+            const tempFolioId = item.payload.tempFolioId
+            const existingFolioNumero = err.response?.data?.folio_numero ?? null
+            rejectedFolios.set(tempFolioId, reason)
+            store.markFolioRejected(tempFolioId, reason, existingFolioNumero)
+            emitFolioRejected({ tempFolioId, reason, existingFolioNumero })
+          }
+          discardModuleItem(store, item, reason)
+          discarded++
           failed++
-          errors.push(`${item.type}: descartado (${msg})`)
+          errors.push(tr('sync.itemDiscarded', { type: item.type, msg }))
         } else {
           // Network / 5xx: keep in queue, stop to preserve order
           failed++
@@ -329,6 +416,7 @@ export async function syncModuleQueue() {
   } finally {
     moduleSyncInProgress = false
     endSync(store)
+    if (discarded > 0) store.setSyncError(discardSummary(discarded))
   }
 
   return { synced, failed, errors }

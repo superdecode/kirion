@@ -21,6 +21,7 @@ vi.mock('../../modules/Despacho/services/despachoService', () => ({
   addOrderScan: vi.fn(),
   addFolioScan: vi.fn(),
   createFolioRemote: vi.fn(),
+  folioSnapshotKey: (id) => `despacho:folio:${id}`,
 }))
 vi.mock('../../modules/Recepcion/services/recepcionService', () => ({ scanCode: vi.fn(), relocateScanEvents: vi.fn() }))
 
@@ -114,7 +115,7 @@ describe('syncModuleQueue with offline-created despacho folios', () => {
     expect(result.errors[1]).toContain('folio offline')
     expect(result.errors[2]).toContain('B')
     expect(useOfflineStore.getState().moduleQueue).toEqual([])
-    expect(events).toHaveLength(0)
+    expect(events.filter((e) => e.type === 'despacho:folio-remap')).toHaveLength(0)
   })
 
   it.each([

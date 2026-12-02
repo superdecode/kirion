@@ -4,6 +4,8 @@ import api, { setBackendStatusCallback, setUnauthorizedCallback, setGetTokenCall
 import { mockLogin, mockAuthMe } from '../services/mockAuth.js'
 import { setTimezone } from '../utils/dateFormat.js'
 import { clearSnapshots } from '../offline/clearSnapshots.js'
+import { ensureSnapshotOwner } from '../offline/snapshotOwner.js'
+import { setCurrentOwnerGetter, normalizeOwner, hasPendingOwnItems } from '../offline/currentOwner.js'
 
 /**
  * Permission resolution for 5-level system (action-verb names):
@@ -59,25 +61,31 @@ function resolvePermission(level, action) {
   return lvlRank >= minRank
 }
 
-function lookupPath(permisos, path) {
+// Returns null when the path is absent, so an explicit 'sin_acceso' can be told apart.
+function findLevel(permisos, path) {
   const parts = path.split('.')
   let current = permisos
   for (const part of parts) {
     if (current && typeof current === 'object' && part in current) {
       current = current[part]
     } else {
-      return 'sin_acceso'
+      return null
     }
   }
-  return typeof current === 'string' ? normalizeLevel(current) : 'sin_acceso'
+  return typeof current === 'string' && current !== '' ? normalizeLevel(current) : null
+}
+
+function lookupPath(permisos, path) {
+  return findLevel(permisos, path) ?? 'sin_acceso'
 }
 
 function getModuleLevel(permisos, modulePath) {
   if (!permisos || !modulePath) return 'sin_acceso'
   const resolved = MODULE_ALIASES[modulePath] || modulePath
-  const level = lookupPath(permisos, resolved)
-  if (level !== 'sin_acceso') return level
-  // Try legacy fallback key (pre-052 tokens used 'inventory' instead of 'inventario')
+  const level = findLevel(permisos, resolved)
+  // An explicit level (even sin_acceso) wins; the legacy key (pre-052 tokens used
+  // 'inventory' instead of 'inventario') only covers an absent path. Same as the backend.
+  if (level !== null) return level
   const fallback = MODULE_FALLBACKS[modulePath]
   return fallback ? lookupPath(permisos, fallback) : 'sin_acceso'
 }
@@ -90,6 +98,18 @@ function isTenantAdmin(user) {
   const roleName = String(user.rol_nombre || user.rol || '').trim().toLowerCase()
   if (user.es_admin_tenant === undefined && ['administrador', 'admin', 'administrator'].includes(roleName)) return true
   return false
+}
+
+/**
+ * Clears the stored snapshots after the session was lost (401). Skipped while the
+ * owner of the session still has queued captures: snapshots (catalogs, operators,
+ * folios) are what lets them keep working and reach those captures after logging
+ * back in. clearSnapshots itself always keeps the temp folio snapshots, which are
+ * the only copy of a folio waiting for its create.
+ */
+async function clearSnapshotsAfterSessionLoss(user) {
+  if (hasPendingOwnItems(normalizeOwner(user))) return
+  await clearSnapshots()
 }
 
 function clearPersistedAuth() {
@@ -157,6 +177,8 @@ export const useAuthStore = create(
           // API real
           const { data } = await api.post('/auth/login', { email, password }, { timeout: 30000 })
           if (data.user?.zona_horaria) setTimezone(data.user.zona_horaria)
+          // A different user must never see the previous user's stored snapshots.
+          await ensureSnapshotOwner(normalizeOwner(data.user))
           set({
             user: data.user,
             token: data.token,
@@ -197,16 +219,20 @@ export const useAuthStore = create(
             token,
             isAuthenticated: true,
           })
+          // /auth/me carries neither slug nor tenant_id; the owner is built from these claims.
+          const tenantClaims = { tenant_id: decoded.tenant_id, slug: decoded.slug }
           // Call me endpoint to get full user info
           api.defaults.headers.common.Authorization = `Bearer ${token}`
           api.get('/auth/me', { timeout: 30000 }).then(({ data }) => {
             if (data.zona_horaria) setTimezone(data.zona_horaria)
-            set({
-              user: data,
+            // Merge instead of replace so the tenant claims (slug, tenant_id) survive.
+            set((state) => ({
+              user: { ...state.user, ...tenantClaims, ...data },
               token,
               isAuthenticated: true,
               enabledModules: data.enabledModules || [],
-            })
+            }))
+            void ensureSnapshotOwner(normalizeOwner(get().user))
             // Remove token from URL
             window.history.replaceState({}, '', window.location.pathname)
           }).catch(() => {
@@ -247,8 +273,10 @@ export const useAuthStore = create(
           // Only logout on 401 (token truly invalid/expired).
           // Other errors (network, 5xx) should NOT trigger logout — prevents login loops.
           if (e.response?.status === 401) {
+            const lostUser = get().user
             set({ user: null, token: null, isAuthenticated: false, enabledModules: [] })
             clearPersistedAuth()
+            await clearSnapshotsAfterSessionLoss(lostUser)
           }
           // Silently ignore non-auth errors to avoid disrupting the user session
         }
@@ -357,6 +385,7 @@ setBackendStatusCallback((online) => {
 })
 
 setUnauthorizedCallback(() => {
+  const lostUser = useAuthStore.getState().user
   useAuthStore.setState({
     user: null,
     token: null,
@@ -364,7 +393,9 @@ setUnauthorizedCallback(() => {
     enabledModules: [],
   })
   clearPersistedAuth()
+  void clearSnapshotsAfterSessionLoss(lostUser)
 })
 
 // Provide token to api.js without creating a circular import
 setGetTokenCallback(() => useAuthStore.getState().token)
+setCurrentOwnerGetter(() => normalizeOwner(useAuthStore.getState().user))

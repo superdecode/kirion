@@ -27,6 +27,7 @@ import { orderNeedsRelabel, newLabelBase } from '../../Shared/Wms/relabelUtils'
 import { orderNeedsProductLabel, productSkuCandidates, matchesProductSku } from '../../Shared/Wms/productLabelUtils'
 import ScanInputBar from '../../Shared/Wms/ScanInputBar'
 import { useOfflineStore } from '../../../core/stores/offlineStore'
+import { keepOnScreenWhenOffline } from '../../../core/services/offlineQueryGuard'
 import OfflineBlockedModal from '../../../core/components/common/OfflineBlockedModal'
 import { isOfflineFolioId, pendingOrderScansFromQueue } from '../utils/offlineFolio'
 import { useOfflineFolioGuard } from '../hooks/useOfflineFolioGuard'
@@ -336,7 +337,7 @@ function ValidationPanel({ order, folioId, onUpdate, canEdit, onAutoConfirm, onC
           },
         })
         setPendingOfflineScans(p => [...p, code])
-        addToast(`Offline: ${code} — se enviará al recuperar conexión`, 'info')
+        addToast(t('desp.offline.queued').replace('{code}', String(code)), 'info')
         setPendingSku(null)
       } else {
         // Online, but the box insert this SKU belongs to hasn't come back from the
@@ -386,7 +387,7 @@ function ValidationPanel({ order, folioId, onUpdate, canEdit, onAutoConfirm, onC
           },
         })
         setPendingOfflineScans(p => [...p, code])
-        addToast(`Offline: ${code} — se enviará al recuperar conexión`, 'info')
+        addToast(t('desp.offline.queued').replace('{code}', String(code)), 'info')
       } else {
         pendingOnlineRef.current.add(code)
         // scanId gets attached to pendingSku from the mutation's own onSuccess
@@ -464,7 +465,7 @@ function ValidationPanel({ order, folioId, onUpdate, canEdit, onAutoConfirm, onC
             payload: { folioId, orderId: order.id, codigo_caja: code, tarima_ref: currentTarimaRef, ...(directNewLabelMatch ? { reetiquetado: true } : {}) },
           })
           setPendingOfflineScans(p => [...p, code])
-          addToast(`Offline: ${code} — se enviará al recuperar conexión`, 'info')
+          addToast(t('desp.offline.queued').replace('{code}', String(code)), 'info')
         } else {
           pendingOnlineRef.current.add(code)
           // scanId gets attached to pendingSku from the mutation's own onSuccess
@@ -482,7 +483,7 @@ function ValidationPanel({ order, folioId, onUpdate, canEdit, onAutoConfirm, onC
         payload: { folioId, orderId: order.id, codigo_caja: code, tarima_ref: currentTarimaRef, ...(directNewLabelMatch ? { reetiquetado: true } : {}) },
       })
       setPendingOfflineScans(p => [...p, code])
-      addToast(`Offline: ${code} — se enviará al recuperar conexión`, 'info')
+      addToast(t('desp.offline.queued').replace('{code}', String(code)), 'info')
       return
     }
     pendingOnlineRef.current.add(code)
@@ -512,7 +513,7 @@ function ValidationPanel({ order, folioId, onUpdate, canEdit, onAutoConfirm, onC
         payload: { folioId, orderId: order.id, codigo_caja: code, tarima_ref: currentTarimaRef },
       })
       setPendingOfflineScans(p => [...p, code])
-      addToast(`Offline: ${code}, se enviará al recuperar conexión`, 'info')
+      addToast(t('desp.offline.queued').replace('{code}', String(code)), 'info')
       setTimeout(() => scanRef.current?.focus(), 100)
       return
     }
@@ -840,7 +841,7 @@ export default function ValidarPorOrden({ folioId }) {
 
   const { data, isLoading } = useQuery({
     queryKey: ['despacho-folio', folioId],
-    queryFn: () => getFolio(folioId),
+    queryFn: ({ queryKey }) => keepOnScreenWhenOffline(qc, queryKey, () => useOfflineStore.getState().status === 'offline', () => getFolio(folioId)),
     enabled: !!folioId,
     staleTime: 30_000,
     // Offline the service answers from the snapshot; only server errors retry

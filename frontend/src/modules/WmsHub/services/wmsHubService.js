@@ -9,6 +9,13 @@ export const getUbicaciones = (modulo) =>
     data: r.data?.data ?? r.data?.ubicaciones ?? [],
   }))
 
+// Whole active catalog, for the offline copy.
+export const getUbicacionesSnapshot = (modulo) =>
+  api.get('/wmshub/ubicaciones', { params: { modulo, snapshot: 1 } }).then(r => ({
+    success: true,
+    data: r.data?.data ?? [],
+  }))
+
 export const getUbicacionesAdmin = (modulo, q = '') =>
   api.get('/wmshub/ubicaciones', { params: { modulo, full: 1, ...(q ? { q } : {}) } }).then(r => ({
     success: true,

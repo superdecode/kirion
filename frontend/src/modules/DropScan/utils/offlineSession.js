@@ -157,12 +157,38 @@ export function saveOfflineTabs(storage, tabs) {
  * @param {Record<string, unknown>} [sessionRemaps]
  * @returns {object[]}
  */
-export function loadOfflineTabs(storage, sessionRemaps = {}) {
+export function loadOfflineTabs(storage, sessionRemaps = {}, rejectedSessions = {}) {
   try {
     const parsed = JSON.parse(storage.getItem(OFFLINE_TABS_KEY) || '[]')
     if (!Array.isArray(parsed)) return []
-    return parsed.filter((tab) => isOfflineSessionId(tab?.session?.id) && !sessionRemaps[tab.session.id])
+    return parsed.filter((tab) => isOfflineSessionId(tab?.session?.id) && !sessionRemaps[tab.session.id] && !rejectedSessions[tab.session.id])
   } catch {
     return []
   }
+}
+
+/** True when the queued create_session of this temp session was rejected. */
+export function isRejectedSession(store, id) {
+  return Boolean(id != null && store?.rejectedSessions?.[id])
+}
+
+/** Drops tabs whose offline session was rejected. Returns the same array when nothing changes. */
+export function dropRejectedTabs(tabs, rejectedSessions = {}) {
+  const next = tabs.filter((tab) => !rejectedSessions[tab.session?.id])
+  return next.length === tabs.length ? tabs : next
+}
+
+/** Drops offline tabs whose temp id was already remapped to a server session. */
+export function dropRemappedTabs(tabs, sessionRemaps = {}) {
+  const next = tabs.filter((tab) => !(isOfflineSessionId(tab.session?.id) && sessionRemaps[tab.session.id]))
+  return next.length === tabs.length ? tabs : next
+}
+
+/**
+ * An offline tab can be closed locally when its create is no longer queued
+ * (rejected, or never persisted) or was rejected.
+ */
+export function canCloseOfflineTabLocally(queue, tempSessionId, rejectedSessions = {}) {
+  if (rejectedSessions[tempSessionId]) return true
+  return !(queue || []).some((i) => i.kind === 'create_session' && i.tempSessionId === tempSessionId)
 }

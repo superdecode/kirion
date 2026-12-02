@@ -1,4 +1,5 @@
 import api from '../../../core/services/api'
+import { cachedGet } from '../../../core/offline/cachedGet'
 import {
   getOutboundList as getOutboundListFromSheets,
   getOutboundDetail as getOutboundDetailFromSheets,
@@ -74,8 +75,13 @@ export const updateSurtidor = (id, body) =>
 export const deleteSurtidor = (id) =>
   api.delete(`/wmshub/surtidores/${id}`).then(r => r.data)
 
-export const getManualEntryReasons = () =>
-  api.get('/wmshub/manual-entry-reasons').then(r => r.data)
+// Also used as a react-query queryFn: only an explicit forceFresh flag is read.
+export const getManualEntryReasons = (opts) =>
+  cachedGet(
+    'surtido:razones',
+    () => api.get('/wmshub/manual-entry-reasons').then(r => r.data),
+    { forceFresh: opts?.forceFresh === true },
+  )
 
 export const createManualEntryReason = (body) =>
   api.post('/wmshub/manual-entry-reasons', body).then(r => r.data)

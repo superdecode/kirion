@@ -50,6 +50,7 @@ beforeEach(() => {
 
 describe('despacho reads offline', () => {
   it('getFolio returns the prepared snapshot when the network fails', async () => {
+    useOfflineStore.setState({ status: 'offline' })
     const detail = { folio: { id: 'F1', folio_numero: 'D-1' }, orders: [] }
     await writeSnapshot('despacho:folio:F1', detail)
     api.get.mockRejectedValue(networkError())
@@ -69,6 +70,9 @@ describe('despacho reads offline', () => {
     await writeSnapshot('despacho:conductores', { conductores: [{ id: 'c1' }] })
     await writeSnapshot('despacho:unidades', { unidades: [{ id: 'u1' }] })
     api.get.mockRejectedValue(networkError())
+    // Online the unfiltered list must not show an old snapshot; offline it does.
+    await expect(getFolios({})).rejects.toThrow('Network Error')
+    useOfflineStore.setState({ status: 'offline' })
     await expect(getFolios({})).resolves.toEqual({ folios: [{ id: 'F1' }] })
     await expect(getConductores()).resolves.toEqual({ conductores: [{ id: 'c1' }] })
     await expect(getUnidades()).resolves.toEqual({ unidades: [{ id: 'u1' }] })

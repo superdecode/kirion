@@ -123,7 +123,7 @@ export default function FolioTypeModal({ isOpen, onClose, onCreate, conductores 
     queryFn: getOrdenesDispatch,
     enabled: isOpen && tipoSelected === 'por_destino',
     staleTime: 0,
-    refetchInterval: 15_000,
+    refetchInterval: 60_000,
     refetchOnWindowFocus: false,
   })
 

@@ -91,7 +91,7 @@ export default function Folios() {
   const { data: foliosData, isLoading, isError, refetch } = useQuery({
     queryKey: ['despacho-folios'],
     queryFn: () => getFolios({}),
-    refetchInterval: 30000,
+    refetchInterval: 60_000,
     retry: 1,
   })
   const { data: conductoresData } = useQuery({ queryKey: ['despacho-conductores'], queryFn: getConductores })

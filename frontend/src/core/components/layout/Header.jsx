@@ -4,6 +4,7 @@ import { useI18nStore } from '../../stores/i18nStore'
 import { useNavStore } from '../../stores/navStore'
 import { Search, X, Menu } from 'lucide-react'
 import UserMenu from './UserMenu'
+import OfflineToggleButton from '../common/OfflineToggleButton'
 
 export default function Header({ title, subtitle, actions, showSearch = false, quickSearch = null, hideUserOnMobile = false }) {
   const [searchOpen, setSearchOpen] = useState(false)
@@ -37,12 +38,11 @@ export default function Header({ title, subtitle, actions, showSearch = false, q
         )}
       </div>
 
-      {/* Actions from page */}
-      {actions && (
-        <div className="surface-enter-soft flex items-center gap-1.5 md:gap-2">
-          {actions}
-        </div>
-      )}
+      {/* Actions from page, with the offline mode button in the same row */}
+      <div className="surface-enter-soft flex items-center gap-1.5 md:gap-2">
+        <OfflineToggleButton />
+        {actions}
+      </div>
 
       {quickSearch && (
         <div className="surface-enter-soft flex items-center">

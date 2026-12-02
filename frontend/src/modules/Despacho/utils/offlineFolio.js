@@ -128,3 +128,14 @@ export function guardServerAction(folioId, fn, onBlocked) {
     return fn(...args)
   }
 }
+
+/** True when the queued create of this temp folio was rejected by the server. */
+export function isRejectedFolio(store, id) {
+  return Boolean(id != null && store?.rejectedFolios?.[id])
+}
+
+/** Message for a blocked rejected-folio tab: names the existing folio when known. */
+export function rejectedFolioInfo(store, id) {
+  if (!isRejectedFolio(store, id)) return null
+  return { reason: store.rejectedFolios[id], existingFolioNumero: store.rejectedFolioNumeros?.[id] ?? null }
+}

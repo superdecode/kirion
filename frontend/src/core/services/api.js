@@ -151,6 +151,8 @@ api.interceptors.response.use(
     // worth capturing, and reporting it immediately (before the retry even runs) only
     // piles more requests onto a backend that's already struggling during an outage.
     let errorToReport = error
+    // The interceptor run of a failed retry already counted that failure.
+    let retryAlreadyCounted = false
 
     // Auto-retry once on 503 (transient DB pool exhaustion) before declaring backend down.
     // Only retry GET requests and only if this is the first attempt.
@@ -163,6 +165,7 @@ api.interceptors.response.use(
       } catch (retryErr) {
         // If retry also fails, fall through to normal error handling below
         retryErr._retried503 = true
+        retryAlreadyCounted = true
         errorToReport = retryErr
       }
     }
@@ -178,6 +181,7 @@ api.interceptors.response.use(
         return await api.request(error.config)
       } catch (retryErr) {
         retryErr._retriedNetwork = true
+        retryAlreadyCounted = true
         errorToReport = retryErr
       }
     }
@@ -187,7 +191,7 @@ api.interceptors.response.use(
     // A server answer proves the link works; only answer-less failures count toward "unstable".
     if (error.response) {
       recordNetworkSuccess()
-    } else if (isNetworkFailure && recordNetworkFailure() && useOfflineStore.getState().status === 'online') {
+    } else if (isNetworkFailure && !retryAlreadyCounted && recordNetworkFailure() && useOfflineStore.getState().status === 'online') {
       useOfflineStore.getState().setOffline(UNSTABLE_REASON)
     }
 

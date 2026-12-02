@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { stampOwner } from '../../../core/offline/currentOwner'
 import { generateTabId } from '../../Shared/Wms/generatePalletId'
 
 const MAX_TABS = 4
@@ -163,7 +164,8 @@ export const useInventarioStore = create(
       clearPendingCode1: () => set({ pendingCode1: null }),
 
       enqueueSync: (event) => {
-        set(s => ({ pendingSync: [...s.pendingSync, event] }))
+        // Stamped with the capturing user so it is never attributed to someone else.
+        set(s => ({ pendingSync: [...s.pendingSync, stampOwner(event)] }))
       },
 
       markSynced: (keys) => {

@@ -1,7 +1,12 @@
-const CACHE_NAME = 'kirion-v21'
+importScripts('/sw-precache.js')
+
+const CACHE_NAME = 'kirion-v23'
+// Built assets kept in the cache; the oldest are evicted beyond this.
+const MAX_ASSET_ENTRIES = 300
 const STATIC_ASSETS = [
   '/',
   '/logo.png',
+  '/sw-precache.js',
 ]
 
 const OFFLINE_HTML = `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
@@ -53,6 +58,18 @@ self.addEventListener('message', (event) => {
     return
   }
 
+  if (data.type === 'PRECACHE_ASSETS') {
+    event.waitUntil(
+      self.KirionPrecache
+        .precacheAssets(caches, CACHE_NAME, data.urls, self.location.origin, (u) => fetch(u))
+        .then((result) =>
+          self.KirionPrecache.trimAssetCache(caches, CACHE_NAME, MAX_ASSET_ENTRIES).then(() =>
+            reply({ ok: true, type: 'PRECACHE_ASSETS', ...result })))
+        .catch(() => reply({ ok: false, type: 'PRECACHE_ASSETS' }))
+    )
+    return
+  }
+
   if (data.type === 'GET_VERSION') {
     reply({ ok: true, type: 'GET_VERSION', version: CACHE_NAME })
   }
@@ -91,7 +108,10 @@ self.addEventListener('fetch', (event) => {
           if (response.ok) {
             // Clone synchronously before the body is consumed by respondWith.
             const copy = response.clone()
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy))
+            caches.open(CACHE_NAME)
+              .then((cache) => cache.put(request, copy))
+              .then(() => self.KirionPrecache.trimAssetCache(caches, CACHE_NAME, MAX_ASSET_ENTRIES))
+              .catch(() => {})
           }
           return response
         })
@@ -100,11 +120,22 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  // Navigation requests (HTML): network-first, fall back to cached shell,
-  // then a self-refreshing offline page — never resolves to undefined.
+  // Navigation requests (HTML): network-first. A good answer refreshes the cached
+  // shell ('/'), so it always matches the latest assets; on failure serve that
+  // shell (the SPA router handles any path), then a self-refreshing offline page.
+  // Never resolves to undefined.
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request).catch(() =>
+      fetch(request).then((response) => {
+        const isHtml = (response.headers.get('content-type') || '').includes('text/html')
+        if (response.ok && isHtml) {
+          // A redirected response cannot answer a navigation later: store a rebuilt, clean copy.
+          self.KirionPrecache.cleanResponse(response.clone())
+            .then((clean) => caches.open(CACHE_NAME).then((cache) => cache.put('/', clean)))
+            .catch(() => {})
+        }
+        return response
+      }).catch(() =>
         caches.match('/').then((r) =>
           r || new Response(OFFLINE_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
         )

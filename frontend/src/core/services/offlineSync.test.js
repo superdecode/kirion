@@ -20,7 +20,7 @@ vi.mock('../../modules/DropScan/services/dropscanService', () => ({
 }))
 vi.mock('../../modules/Surtido/services/surtidoService', () => ({ addScanEvent: vi.fn(), commitPickBatch: vi.fn() }))
 vi.mock('../../modules/Inventario/services/inventarioService', () => ({ saveInventorySession: vi.fn() }))
-vi.mock('../../modules/Despacho/services/despachoService', () => ({ addOrderScan: vi.fn(), addFolioScan: vi.fn(), createFolioRemote: vi.fn() }))
+vi.mock('../../modules/Despacho/services/despachoService', () => ({ addOrderScan: vi.fn(), addFolioScan: vi.fn(), createFolioRemote: vi.fn(), folioSnapshotKey: (id) => `despacho:folio:${id}` }))
 vi.mock('../../modules/Recepcion/services/recepcionService', () => ({ scanCode: vi.fn(), relocateScanEvents: vi.fn() }))
 
 import api from './api'
@@ -129,7 +129,7 @@ describe('syncOfflineQueue with offline-created sessions', () => {
     expect(result.errors.some((e) => e.includes('G2'))).toBe(true)
     expect(postedScans()).toEqual([{ url: '/DropScan/sessions/9/scan', codigo_guia: 'OTHER', tarima_id: 10 }])
     expect(useOfflineStore.getState().queue).toEqual([])
-    expect(events).toHaveLength(0)
+    expect(events.filter((e) => e.type === 'dropscan:session-remap')).toHaveLength(0)
   })
 
   it('keeps everything queued when the session create hits a network error', async () => {
