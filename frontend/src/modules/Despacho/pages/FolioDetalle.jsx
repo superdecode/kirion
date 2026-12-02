@@ -1,3 +1,4 @@
+import { formatFolioSalida } from '../import/salidaDate'
 import { Fragment, useState, useMemo } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -17,7 +18,7 @@ import LogsTimeline from '../../../core/components/common/LogsTimeline'
 import { useToastStore } from '../../../core/stores/toastStore'
 import { useAuthStore } from '../../../core/stores/authStore'
 import { useI18nStore } from '../../../core/stores/i18nStore'
-import { fmtDate, fmtDateTime } from '../../../core/utils/dateFormat'
+import { fmtDateTime } from '../../../core/utils/dateFormat'
 import {
   getFolio, getFolioScans, updateFolio, cerrarFolio, reabrirFolio, cancelarFolio, deleteFolio,
   getConductores, getUnidades, getFolioLogs,
@@ -572,7 +573,7 @@ export default function FolioDetalle() {
                     : null}
                 />
                 <GeneralInfoBlock icon={CalendarDays} label={t('desp.folioDetalle.fechaSalida')}
-                  value={folio.fecha_salida ? fmtDate(folio.fecha_salida) : null}
+                  value={formatFolioSalida(folio) || null}
                   tone="sky"
                 />
               </div>

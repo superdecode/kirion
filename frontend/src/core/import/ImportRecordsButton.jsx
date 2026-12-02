@@ -6,10 +6,10 @@ import ImportRecordsModal from './ImportRecordsModal'
 import { hasPendingSync } from './importFlow'
 
 /** Boton de encabezado con su modal. Quien lo usa revisa el permiso. */
-export default function ImportRecordsButton({ definition, onImported }) {
+export default function ImportRecordsButton({ definition, onImported, extraQueue, unavailable }) {
   const t = useI18nStore((s) => s.t)
-  const offline = useOfflineStore((s) => s.status === 'offline')
-  const unsynced = useOfflineStore((s) => hasPendingSync(s, definition))
+  const offline = useOfflineStore((s) => s.status === 'offline') || unavailable
+  const unsynced = useOfflineStore((s) => hasPendingSync(s, definition, undefined, extraQueue))
   const [isOpen, setIsOpen] = useState(false)
   const blockedKey = (offline && 'import.button.offline') || (unsynced && 'import.button.pendingSync') || null
   return (
@@ -30,6 +30,7 @@ export default function ImportRecordsButton({ definition, onImported }) {
         onClose={() => setIsOpen(false)}
         definition={definition}
         onImported={onImported}
+        blockedKey={blockedKey}
       />
     </>
   )

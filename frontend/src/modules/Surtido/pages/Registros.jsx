@@ -8,6 +8,9 @@ import {
   Clock, ScanBarcode, Package2, BadgeCheck, User, Timer, ShieldCheck, History,
   Loader2, AlertCircle, Eye, Truck, Calendar, Download, Edit3, Trash2, Search, ScanLine, ChevronRight, ChevronUp, ChevronDown, ChevronsUpDown, ListFilter,
 } from 'lucide-react'
+import ImportedFilterToggle from '../../../core/import/ImportedFilterToggle'
+import ImportedMark from '../../../core/import/ImportedMark'
+import SurtidoImportButton from '../import/SurtidoImportButton'
 import Header from '../../../core/components/layout/Header'
 import BarcodeScannerModal from '../../../core/components/common/BarcodeScannerModal'
 import Modal from '../../../core/components/common/Modal'
@@ -1270,6 +1273,8 @@ export default function SurtidoRegistros() {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
+  const canImport = hasPermission('surtido.registros', 'eliminar')
+  const [importedOnly, setImportedOnly] = useState(false)
   const canExport = hasPermission('surtido.registros', 'actualizar')
   const canEdit = hasPermission('surtido.validacion', 'actualizar') || hasPermission('surtido.registros', 'actualizar')
   const canDelete = hasPermission('surtido.validacion', 'eliminar')
@@ -1313,15 +1318,17 @@ export default function SurtidoRegistros() {
 
   const bulkActive = bulkSearchCodes.length > 0
   const obcActive = !!search.trim() || bulkActive
+  const withoutDates = obcActive || importedOnly
   const { data, isLoading, isFetching } = useQuery({
-    queryKey: ['surtido-sessions', { page, pageSize, search: search.trim(), bulkSearchCodes, statusFilter, anormalidadFilter, operatorFilter, dateFrom: obcActive ? null : dateFrom, dateTo: obcActive ? null : dateTo, sortKey, sortDir }],
+    queryKey: ['surtido-sessions', { page, pageSize, search: search.trim(), bulkSearchCodes, importedOnly, statusFilter, anormalidadFilter, operatorFilter, dateFrom: withoutDates ? null : dateFrom, dateTo: withoutDates ? null : dateTo, sortKey, sortDir }],
     queryFn: async () => {
       const baseParams = {
         status: statusFilter || undefined,
         anormalidad: anormalidadFilter || undefined,
         operator_ids: operatorFilter.length > 0 ? operatorFilter.join(',') : undefined,
-        fecha_inicio: obcActive ? undefined : (dateFrom || undefined),
-        fecha_fin: obcActive ? undefined : (dateTo || undefined),
+        imported: importedOnly ? 1 : undefined,
+        fecha_inicio: withoutDates ? undefined : (dateFrom || undefined),
+        fecha_fin: withoutDates ? undefined : (dateTo || undefined),
         sort: sortKey,
         dir: sortDir.toUpperCase(),
       }
@@ -1406,6 +1413,7 @@ export default function SurtidoRegistros() {
   })
 
   const clearFilters = () => {
+    setImportedOnly(false)
     setSearchInput('')
     setSearch('')
     setBulkSearchText('')
@@ -1650,6 +1658,8 @@ export default function SurtidoRegistros() {
         title={t('surtido.registros.title')}
         subtitle={t('nav.surtido_wms')}
         actions={
+          <>
+          {canImport && <SurtidoImportButton queryClient={qc} backendOnline={backendOnline} />}
           <button
             type="button"
             onClick={() => setShowQuickSearch(true)}
@@ -1659,6 +1669,7 @@ export default function SurtidoRegistros() {
           >
             <Search className="w-4 h-4" />
           </button>
+          </>
         }
       />
 
@@ -1669,6 +1680,8 @@ export default function SurtidoRegistros() {
         </button>
         <div className={`${filtersExpanded ? '' : 'hidden sm:block'} px-5 py-2 space-y-2`}>
         <div className="flex items-center gap-2 flex-wrap">
+          <ImportedFilterToggle active={importedOnly} onToggle={(next) => { setImportedOnly(next); setPage(1) }} />
+          {!importedOnly && <>
           <div className="flex items-center gap-1.5 bg-warm-50 border border-warm-200 rounded-xl px-3 py-1.5">
             <Clock className="w-3.5 h-3.5 text-warm-400 shrink-0" />
             <input
@@ -1712,6 +1725,7 @@ export default function SurtidoRegistros() {
               {label}
             </button>
           ))}
+          </>}
         </div>
 
         <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
@@ -1757,7 +1771,7 @@ export default function SurtidoRegistros() {
               autoComplete="off"
               spellCheck="false"
               className="flex-1 min-w-0 text-sm outline-none bg-transparent text-warm-700 focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
-              placeholder={t('surtido.registros.search_placeholder')}
+              placeholder={t('import.surtido.search')}
               value={searchInput}
               onChange={e => {
                 const val = e.target.value
@@ -1987,6 +2001,7 @@ export default function SurtidoRegistros() {
                               </FastTooltip>
                             )}
                           </div>
+                          <ImportedMark record={r} />
                         </td>
                         <td className="table-cell hidden lg:table-cell text-warm-600 text-xs">{r.operator_nombre || '—'}</td>
                         <td className="table-cell hidden md:table-cell">

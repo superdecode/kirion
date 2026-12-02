@@ -526,7 +526,7 @@ function isSameDayAsNow(ts) {
 
 // ── Load and cache (two-phase: fast partial → background full) ─────────────
 // strict: never fall back to stale in-memory or persisted rows; rethrow the failure.
-async function loadSheet(type, forceRefresh = false, strict = false) {
+async function loadSheet(type, forceRefresh = false, strict = false, requirePersistence = strict) {
   const entry = cache[type]
   const now = Date.now()
   const requiresFullDataset = type === 'inventory'
@@ -564,7 +564,7 @@ async function loadSheet(type, forceRefresh = false, strict = false) {
     cache[type] = { data: rows, ts: now, partial }
     if (partial) warmFullSheet(type)
     else if (type === 'outbound') {
-      if (strict) {
+      if (requirePersistence) {
         // A strict load prepares offline work: unsaved rows would be lost on reload.
         if (!(await writeOutboundRowsCache(rows))) throw new Error('NOT_STORED')
       } else {
@@ -792,7 +792,26 @@ export async function findAllOrdersByBarcode(barcode) {
   }
 }
 
-export async function getOutboundDetail(orderNo) {
+// Una sola lectura completa para todas las consultas de un archivo.
+export async function createOutboundImportLookup() {
+  const [header, ...rows] = await loadSheet('outbound', true, true, false)
+  const headers = buildHeaderMap(header, OUTBOUND_ALIASES)
+  if (headers.outboundOrderNo == null || (headers.customizeCode == null && headers.boxType == null)) {
+    throw new Error('INVALID_OUTBOUND_HEADERS')
+  }
+  const orders = new Map()
+  for (const row of rows) {
+    const detail = mapRowToOutbound(row, headers)
+    const number = String(detail.outboundOrderNo || '').trim()
+    if (!number) continue
+    if (!orders.has(number)) orders.set(number, [])
+    orders.get(number).push(detail)
+  }
+  return (orderNo) => getOutboundDetail(orderNo, orders)
+}
+
+export async function getOutboundDetail(orderNo, completeOrders) {
+  if (completeOrders) return outboundDetailResponse(completeOrders.get(orderNo) ?? [], false)
   async function findRows(forceRefresh = false) {
     const rows = await loadSheet('outbound', forceRefresh)
     const [headerRow, ...dataRows] = rows
@@ -845,7 +864,11 @@ export async function getOutboundDetail(orderNo) {
     if (!confirmedComplete && attempt < 2) await new Promise(resolve => setTimeout(resolve, 800 * (attempt + 1)))
   }
 
-  if (orderRows.length === 0) return { success: true, data: null, partial: !confirmedComplete }
+  return outboundDetailResponse(orderRows, !confirmedComplete)
+}
+
+function outboundDetailResponse(orderRows, partial) {
+  if (orderRows.length === 0) return { success: true, data: null, partial }
 
   const base = { ...orderRows[0] }
   const SPARSE_FIELDS = ['thirdOrderNo', 'logisticsTrackNo', 'fbaShipmentId', 'remark', 'logisticsChannel', 'receiverName', 'outboundTime', 'whCode']
@@ -864,7 +887,7 @@ export async function getOutboundDetail(orderNo) {
 
   return {
     success: true,
-    partial: !confirmedComplete,
+    partial,
     data: {
       ...base,
       outboundBoxCount: base.outboundBoxCount || orderRows.length,

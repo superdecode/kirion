@@ -4,6 +4,7 @@ import { onlyWhenOffline } from '../../../core/offline/offlineOnly'
 import { tr } from '../../../core/utils/tr'
 import { useOfflineStore } from '../../../core/stores/offlineStore'
 import { buildOfflineFolio, isOfflineFolioId } from '../utils/offlineFolio'
+import { withBareSalida } from '../import/salidaDate'
 import {
   getOutboundList as getOutboundListFromSheets,
   findOrderByBarcode as findOrderByBarcodeFromSheets,
@@ -188,7 +189,7 @@ export const bulkAddOrders = serverOnly((id, orders) =>
 const IMPORT_TIMEOUT_MS = 120000
 
 const postImport = (step, payload) =>
-  api.post(`/despacho/folios/import/${step}`, payload, { timeout: IMPORT_TIMEOUT_MS }).then(r => r.data.data)
+  api.post(`/despacho/folios/import/${step}`, withBareSalida(payload), { timeout: IMPORT_TIMEOUT_MS }).then(r => r.data.data)
 
 export const previewDespachoImport = (payload) => postImport('preview', payload)
 

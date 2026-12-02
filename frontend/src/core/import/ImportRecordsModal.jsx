@@ -41,7 +41,7 @@ function ReviewStep({ definition, review }) {
   )
 }
 
-function ConfirmStep({ summary, acknowledged, onAcknowledge, sending, offline }) {
+function ConfirmStep({ summary, acknowledged, onAcknowledge, sending, blockedKey }) {
   const t = useI18nStore((s) => s.t)
   return (
     <div className="space-y-3">
@@ -61,7 +61,7 @@ function ConfirmStep({ summary, acknowledged, onAcknowledge, sending, offline })
           onChange={(event) => onAcknowledge(event.target.checked)} />
         {t('import.confirm.acknowledge')}
       </label>
-      {offline && <p role="alert" className="text-xs font-semibold text-danger-700">{t('import.button.offline')}</p>}
+      {blockedKey && <p role="alert" className="text-xs font-semibold text-danger-700">{t(blockedKey)}</p>}
       {sending && <p role="status" className="text-xs text-warm-500">{t('import.confirm.sending')}</p>}
     </div>
   )
@@ -71,7 +71,7 @@ function ConfirmStep({ summary, acknowledged, onAcknowledge, sending, offline })
  * Importacion de registros en pasos: upload, review, confirm y result.
  * Todo lo propio del modulo llega en `definition`.
  */
-export default function ImportRecordsModal({ isOpen, onClose, definition, onImported }) {
+export default function ImportRecordsModal({ isOpen, onClose, definition, onImported, blockedKey }) {
   const t = useI18nStore((s) => s.t)
   const flow = useImportFlow({ definition, onClose, onImported })
   const { step, review } = flow
@@ -102,9 +102,9 @@ export default function ImportRecordsModal({ isOpen, onClose, definition, onImpo
         </button>
         <button key="confirm-submit" type="button" onClick={flow.commit}
           disabled={!canCommit({
-            summary: review.preview.summary, acknowledged: flow.acknowledged, sending, offline,
+            summary: review.preview.summary, acknowledged: flow.acknowledged, sending, offline, unsynced: Boolean(blockedKey),
           })}
-          title={offline ? t('import.button.offline') : undefined}
+          title={blockedKey ? t(blockedKey) : undefined}
           className="btn-primary inline-flex items-center gap-2 text-xs">
           {sending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
           {t('import.confirm.button')}
@@ -135,7 +135,7 @@ export default function ImportRecordsModal({ isOpen, onClose, definition, onImpo
       {step === 'review' && <ReviewStep definition={definition} review={review} />}
       {step === 'confirm' && (
         <ConfirmStep summary={review.preview.summary} acknowledged={flow.acknowledged}
-          onAcknowledge={flow.setAcknowledged} sending={sending} offline={offline} />
+          onAcknowledge={flow.setAcknowledged} sending={sending} blockedKey={blockedKey} />
       )}
       {step === 'result' && (
         <ImportResultStep definition={definition} review={review} outcome={flow.outcome} />

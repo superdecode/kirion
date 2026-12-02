@@ -28,7 +28,12 @@ function reviewNotes(preview, t) {
   const { planLimit } = preview
   if (planLimit?.limit === null || planLimit?.limit === undefined) return []
   const usage = fill(t('import.despacho.note.plan'), { used: planLimit.used, limit: planLimit.limit })
-  return planLimit.used >= planLimit.limit ? [usage, t('import.despacho.note.planReached')] : [usage]
+  if (planLimit.used >= planLimit.limit) return [usage, t('import.despacho.note.planReached')]
+  const values = { remaining: planLimit.remaining, rejected: planLimit.rejected }
+  if (planLimit.rejected > 0) return [usage, fill(t('import.despacho.note.planExceeds'), values)]
+  // Imports count toward the monthly limit: warn when this one takes all that is left.
+  const takesAll = planLimit.remaining > 0 && planLimit.requested >= planLimit.remaining
+  return takesAll ? [usage, fill(t('import.despacho.note.planUses'), values)] : [usage]
 }
 
 // Codigos del servidor con texto propio: los comunes no mencionan folios ni ordenes.
@@ -42,7 +47,7 @@ export const despachoImportDefinition = {
   id: 'despacho',
   templateName: 'plantilla-importacion-despacho.xlsx',
   columns: COLUMNS,
-  instructionKeys: ['tipo', 'catalogos', 'destino', 'fechas', 'operador', 'grupos', 'cajas', 'cerrados', 'deshacer']
+  instructionKeys: ['tipo', 'catalogos', 'destino', 'fechas', 'operador', 'grupos', 'cajas', 'cerrados', 'deshacer', 'limite', 'inactivos', 'medianoche', 'numeros', 'completos', 'reportes']
     .map((name) => `import.despacho.rule.${name}`),
   previewColumns: [
     { key: 'tipo', labelKey: 'import.despacho.col.tipo' },

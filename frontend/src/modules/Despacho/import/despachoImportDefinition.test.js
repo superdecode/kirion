@@ -141,6 +141,52 @@ describe('preview columns', () => {
   })
 })
 
+describe('instructions (M1 to M6 notes)', () => {
+  const NEW = ['limite', 'inactivos', 'medianoche', 'numeros', 'completos', 'reportes']
+    .map((name) => `import.despacho.rule.${name}`)
+
+  it('lists the new rules after the existing ones, each with es and zh text', () => {
+    for (const key of NEW) {
+      expect(definition.instructionKeys).toContain(key)
+      expect(es[key], key).toBeTruthy()
+      expect(zh[key], key).toMatch(/[一-鿿]/)
+    }
+    expect(definition.instructionKeys.indexOf(NEW[0])).toBeGreaterThan(definition.instructionKeys.indexOf('import.despacho.rule.deshacer'))
+  })
+
+  it('says imports count toward the limit and that a full limit blocks live creation', () => {
+    expect(es['import.despacho.rule.limite']).toMatch(/cuent/)
+    expect(es['import.despacho.rule.limite']).toMatch(/bloque/)
+  })
+
+  it('says inactive drivers, units and users cannot be used', () => {
+    expect(es['import.despacho.rule.inactivos']).toMatch(/inactiv/)
+    expect(es['import.despacho.rule.inactivos']).toMatch(/reactív/)
+  })
+
+  it('says a folio scanned across midnight splits per day without referencia', () => {
+    expect(es['import.despacho.rule.medianoche']).toMatch(/medianoche/)
+    expect(es['import.despacho.rule.medianoche']).toMatch(/referencia/)
+  })
+
+  it('says folio numbers carry the import date', () => {
+    expect(es['import.despacho.rule.numeros']).toMatch(/fecha de la importaci/)
+  })
+
+  it('describes the complete look of imported folios and the report effect', () => {
+    expect(es['import.despacho.rule.completos']).toMatch(/100/)
+    expect(es['import.despacho.rule.completos']).toMatch(/destinatario/)
+    expect(es['import.despacho.rule.reportes']).toMatch(/promedio/)
+    expect(es['import.despacho.rule.reportes']).toMatch(/d.a de la importaci/)
+  })
+
+  it('por_destino may split an order, por_orden may not (cajas text)', () => {
+    expect(es['import.despacho.rule.cajas']).toMatch(/por_destino/)
+    expect(es['import.despacho.rule.cajas']).toMatch(/por_orden/)
+    expect(zh['import.despacho.rule.cajas']).toMatch(/por_destino/)
+  })
+})
+
 describe('review notes', () => {
   const preview = (planLimit) => ({ groups: [], summary: { records: 1 }, planLimit })
 
@@ -163,9 +209,41 @@ describe('review notes', () => {
 
   it('has no placeholders left in zh', () => {
     const tZh = (key) => zh[key]
-    for (const note of reviewNotesFor(definition, preview({ limit: 50, used: 50 }), tZh)) {
-      expect(note).not.toMatch(/\{\w+\}/)
+    const cases = [
+      { limit: 50, used: 50 },
+      { limit: 50, used: 12, remaining: 38, requested: 38, rejected: 0 },
+      { limit: 50, used: 12, remaining: 38, requested: 40, rejected: 2 },
+    ]
+    for (const planLimit of cases) {
+      for (const note of reviewNotesFor(definition, preview(planLimit), tZh)) {
+        expect(note).not.toMatch(/\{\w+\}/)
+      }
     }
+  })
+
+  it('M3: only the usage when the import leaves allowance', () => {
+    const notes = reviewNotesFor(definition, preview({ limit: 50, used: 12, remaining: 38, requested: 5, rejected: 0 }), tEs)
+    expect(notes).toHaveLength(1)
+  })
+
+  it('M3: warns when the import uses all the remaining allowance and says live creation will be blocked', () => {
+    const notes = reviewNotesFor(definition, preview({ limit: 50, used: 12, remaining: 38, requested: 38, rejected: 0 }), tEs)
+    expect(notes).toHaveLength(2)
+    expect(notes[1]).toContain('38')
+    expect(notes[1]).toMatch(/bloque/)
+  })
+
+  it('M3: warns when the import exceeds the allowance and how many folios will not be imported', () => {
+    const notes = reviewNotesFor(definition, preview({ limit: 50, used: 12, remaining: 38, requested: 40, rejected: 2 }), tEs)
+    expect(notes).toHaveLength(2)
+    expect(notes[1]).toContain('2')
+    expect(notes[1]).toContain('38')
+  })
+
+  it('M3: the zh warnings are real Chinese text', () => {
+    const tZh = (key) => zh[key]
+    const notes = reviewNotesFor(definition, preview({ limit: 50, used: 12, remaining: 38, requested: 40, rejected: 2 }), tZh)
+    expect(notes[1]).toMatch(/[一-鿿]/)
   })
 })
 

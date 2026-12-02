@@ -131,3 +131,25 @@ describe('outbound rows persistence throttling', () => {
     expect(kvSet).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('outbound import lookup', () => {
+  it('indexes one full read and returns exact matches without alias fallback', async () => {
+    const { createOutboundImportLookup } = await import('./googleSheetsService');
+    api.get.mockImplementation(async (url) => {
+      if (url === '/wmshub/sheets-urls') return { data: { data: { sheet_outbound_url: 'u' } } };
+      return { data: 'obc,customize_code,third_order_no\nOBC1,B1,T1\nOBC2,B2,T2\n' };
+    });
+    const lookup = await createOutboundImportLookup();
+    expect(await lookup('OBC1')).toMatchObject({ success: true, partial: false, data: { outboundOrderNo: 'OBC1' } });
+    expect(await lookup('T1')).toMatchObject({ success: true, partial: false, data: null });
+    expect(api.get.mock.calls.filter(([url]) => url === '/wmshub/proxy/sheet')).toHaveLength(1);
+  });
+
+  it('rejects a failed refresh even when the complete sheet was previously loaded', async () => {
+    const { createOutboundImportLookup } = await import('./googleSheetsService');
+    mockNetwork({ up: true });
+    await refreshSheet('outbound');
+    mockNetwork({ up: false });
+    await expect(createOutboundImportLookup()).rejects.toThrow('Network Error');
+  });
+});

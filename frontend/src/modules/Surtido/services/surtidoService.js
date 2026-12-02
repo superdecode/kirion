@@ -162,3 +162,9 @@ export const getPickBatch = (id) =>
 
 export const deletePickBatchTarima = (id, tarimaRef) =>
   api.delete(`/wmshub/pick-batch/${id}/tarima/${encodeURIComponent(tarimaRef)}`).then(r => r.data)
+
+const postSurtidoImport = (action, payload) =>
+  api.post(`/wmshub/surtido-import/${action}`, payload, { timeout: 120000 }).then((response) => response.data.data)
+
+export const previewSurtidoImport = (payload) => postSurtidoImport('preview', payload)
+export const commitSurtidoImport = (payload) => postSurtidoImport('commit', payload)

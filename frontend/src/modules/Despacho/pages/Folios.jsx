@@ -1,3 +1,4 @@
+import { formatFolioSalida } from '../import/salidaDate'
 import { useState, useMemo, useEffect, useRef } from 'react'
 import { useFilterAutoCollapse } from '../../../core/hooks/useFilterAutoCollapse'
 import { useNavigate } from 'react-router-dom'
@@ -28,6 +29,7 @@ import ImportedFilterToggle from '../../../core/import/ImportedFilterToggle'
 import ImportedMark from '../../../core/import/ImportedMark'
 import { despachoImportDefinition } from '../import/despachoImportDefinition'
 import { rangeForImported } from '../import/importedFilters'
+import { buildFolioListParams } from '../import/folioListParams'
 
 const ESTADO_META = {
   borrador:   { labelKey: 'desp.folio.estado.borrador',   cls: 'bg-warm-100 text-warm-600',       icon: Clock },
@@ -97,9 +99,11 @@ export default function Folios() {
   const [importedOnly, setImportedOnly] = useState(false)
   const rangeBeforeImportedRef = useRef(null)
 
+  const listParams = useMemo(() => buildFolioListParams({ importedOnly, search: q }), [importedOnly, q])
+
   const { data: foliosData, isLoading, isError, refetch } = useQuery({
-    queryKey: ['despacho-folios', importedOnly],
-    queryFn: () => getFolios(importedOnly ? { imported: 1 } : {}),
+    queryKey: ['despacho-folios', listParams],
+    queryFn: () => getFolios(listParams),
     refetchInterval: 60_000,
     retry: 1,
   })
@@ -156,7 +160,7 @@ export default function Folios() {
       if (conductorFilter.length > 0) {
         if (!f.conductor_id || !conductorFilter.includes(String(f.conductor_id))) return false
       }
-      if (search) {
+      if (search && !importedOnly) {
         const haystack = [f.folio_numero, f.import_reference, f.conductor_nombre, f.unidad_placa, ...(f.outbound_order_nos || []), ...(f.box_codes || [])]
           .filter(Boolean).join(' ').toLowerCase()
         if (!haystack.includes(search)) {
@@ -169,7 +173,7 @@ export default function Folios() {
       }
       return true
     })
-  }, [folios, q, dateFrom, dateTo, estadoFilter, unidadFilter, conductorFilter])
+  }, [folios, q, importedOnly, dateFrom, dateTo, estadoFilter, unidadFilter, conductorFilter])
 
   const sorted = useMemo(() => {
     const arr = [...filtered]
@@ -261,7 +265,7 @@ export default function Folios() {
       folio.total_ordenes ?? 0,
       folio.total_cajas ?? 0,
       folio.operador_nombre || '',
-      folio.fecha_salida ? fmtDate(folio.fecha_salida) : '',
+      formatFolioSalida(folio),
     ]))
     const ws = XLSX.utils.aoa_to_sheet([
       [t('desp.folios.title')],

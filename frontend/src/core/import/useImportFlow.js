@@ -3,7 +3,7 @@ import { useOfflineStore } from '../stores/offlineStore'
 import { readWorkbook, rowsFromWorkbook } from './parseSheet'
 import {
   canCommit, canContinue, commitNeedsCheck, isCommitData, isFileTooLarge, isPayloadTooLarge, isPreviewData,
-  requestErrorCode, rowCountError,
+  hasPendingSync, makeImportPayload, requestErrorCode, rowCountError,
 } from './importFlow'
 
 const INITIAL_STATE = {
@@ -30,10 +30,11 @@ async function loadRows(file, definition) {
     if (countError) return { problem: codeProblem(countError) }
     const sentRows = definition.prepareRows ? await definition.prepareRows(rows) : rows
     // Vercel rechaza cuerpos de mas de 4.5 MB: se avisa antes de enviar.
-    if (isPayloadTooLarge({ rows: sentRows, file_name: file.name })) {
+    const payload = await makeImportPayload(definition, sentRows, file.name)
+    if (isPayloadTooLarge(payload)) {
       return { problem: codeProblem('REQUEST_TOO_LARGE') }
     }
-    return { fileRows: rows, sentRows }
+    return { fileRows: rows, sentRows, payload }
   } catch (err) {
     console.error('import: file error', err)
     return { problem: codeProblem(err?.code) }
@@ -44,7 +45,7 @@ async function loadReview(file, definition) {
   const loaded = await loadRows(file, definition)
   if (loaded.problem) return loaded
   try {
-    const preview = await definition.preview({ rows: loaded.sentRows, file_name: file.name })
+    const preview = await definition.preview(loaded.payload)
     if (!isPreviewData(preview)) return { problem: codeProblem('UNKNOWN') }
     return { review: { ...loaded, fileName: file.name, preview } }
   } catch (err) {
@@ -53,9 +54,9 @@ async function loadReview(file, definition) {
   }
 }
 
-async function sendCommit(definition, { sentRows, fileName }) {
+async function sendCommit(definition, { payload }) {
   try {
-    const result = await definition.commit({ rows: sentRows, file_name: fileName })
+    const result = await definition.commit(payload)
     if (!isCommitData(result)) return { failure: { code: 'UNKNOWN', needsCheck: true } }
     return { result }
   } catch (err) {
@@ -115,6 +116,7 @@ export function useImportFlow({ definition, onClose, onImported }) {
       acknowledged: state.acknowledged,
       sending: sendingRef.current,
       offline: useOfflineStore.getState().status === 'offline',
+      unsynced: hasPendingSync(useOfflineStore.getState(), definition),
     })
     if (!allowed) return
     sendingRef.current = true

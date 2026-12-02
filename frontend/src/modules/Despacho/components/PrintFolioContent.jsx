@@ -1,3 +1,4 @@
+import { formatFolioSalida } from '../import/salidaDate'
 import { extractBaseCode } from '../../Shared/Wms/extractBaseCode'
 import { parseDeliveryDate } from '../../Shared/Wms/deliveryDate'
 
@@ -12,7 +13,7 @@ function getOrderDate(order, folio) {
     const meta = typeof order.notas === 'string' ? JSON.parse(order.notas) : null
     if (meta?.outbound_date) return String(meta.outbound_date)
   } catch {}
-  if (folio?.fecha_salida) return String(folio.fecha_salida)
+  if (folio?.fecha_salida) return String(folio.fecha_salida).slice(0, folio.import_batch_id ? 10 : undefined)
   if (folio?.created_at) return String(folio.created_at)
   return null
 }
@@ -182,7 +183,7 @@ export default function PrintFolioContent({ folio, orders }) {
         {/* Row 2 */}
         <div style={{ display: 'flex', borderTop: '1px solid #c7d2fe' }}>
           {[
-            { label: 'Fecha Salida', value: fmtDate(folio.fecha_salida) },
+            { label: 'Fecha Salida', value: folio.import_batch_id ? formatFolioSalida(folio) : fmtDate(folio.fecha_salida) },
             { label: 'Operador',     value: folio.operador_nombre || '—' },
             { label: destinations.length > 1 ? 'Destinos' : 'Destino', value: destinationsLabel },
           ].map(({ label, value }, i, arr) => (

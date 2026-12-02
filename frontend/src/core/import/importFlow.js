@@ -40,8 +40,8 @@ export function errorText(t, code, errorKeys = {}) {
 export const canContinue = (summary) => (summary?.records ?? 0) > 0
 
 /** Habilita el envio definitivo. */
-export const canCommit = ({ summary, acknowledged, sending, offline }) => (
-  canContinue(summary) && acknowledged === true && !sending && !offline
+export const canCommit = ({ summary, acknowledged, sending, offline, unsynced }) => (
+  canContinue(summary) && acknowledged === true && !sending && !offline && !unsynced
 )
 
 export const confirmText = (t, summary) => fill(
@@ -122,6 +122,11 @@ export const payloadBytes = (payload) => new TextEncoder().encode(JSON.stringify
 
 export const isPayloadTooLarge = (payload) => payloadBytes(payload) > MAX_REQUEST_BYTES
 
+export async function makeImportPayload(definition, rows, fileName) {
+  const extra = await definition.buildExtra?.(rows)
+  return { ...extra, rows, file_name: fileName }
+}
+
 export const isFileTooLarge = (file) => (file?.size ?? 0) > MAX_FILE_BYTES
 
 // Solo un rechazo 4xx asegura que no se escribio nada.
@@ -155,12 +160,12 @@ export const isCommitData = (data) => Array.isArray(data?.created) && Array.isAr
  * @param {{ pendingQueueTypes?: string[], pendingQueueKinds?: string[] }} [definition] queue ids owned by the importing module
  * @param {{ tenantId: unknown, userId: unknown } | null} [owner] current user; defaults to the logged-in one
  */
-export function hasPendingSync({ queue = [], moduleQueue = [] } = {}, definition = {}, owner = getCurrentOwner()) {
+export function hasPendingSync({ queue = [], moduleQueue = [] } = {}, definition = {}, owner = getCurrentOwner(), extraQueue = definition?.getPendingQueue?.() ?? []) {
   const { pendingQueueTypes = [], pendingQueueKinds = [] } = definition ?? {}
   // Items of another user on this device never sync for the current one: they must not block.
   // Unowned legacy items still count; with no known current owner nothing can be told apart.
   const counts = (item) => !owner || classifyOwnership(item, owner) !== 'foreign'
-  return moduleQueue.some((item) => pendingQueueTypes.includes(item.type) && counts(item))
+  return extraQueue.some(counts) || moduleQueue.some((item) => pendingQueueTypes.includes(item.type) && counts(item))
     || queue.some((item) => pendingQueueKinds.includes(item.kind) && counts(item))
 }
 
