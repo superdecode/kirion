@@ -10,7 +10,7 @@ import { orderConflictCode, existingScanCode, fileDuplicateCodes } from './despa
  *
  * Duplicados: los del escaneo de Despacho (caja repetida en el folio, caja del mismo dia
  * local de su fecha_hora en otro folio no cancelado, caja ya validada para la orden,
- * orden cancelada u orden en otro folio activo), con el dia tomado de la fila.
+ * orden cancelada u, solo en por_orden, orden en otro folio activo), con el dia tomado de la fila.
  */
 
 const HEADER_KEYS = ['tipo', 'conductor', 'unidad', 'fecha_salida', 'destino']
@@ -41,7 +41,7 @@ function boxError(parsed, ctx, fileDuplicates) {
 
 function orderError(parsed, ctx, reused) {
   if (!parsed.orderOk) return 'BAD_ORDER'
-  return orderConflictCode(ctx.orderConflicts, parsed.orderNo) || (reused.has(parsed) ? 'ORDER_IN_ACTIVE_FOLIO' : null)
+  return orderConflictCode(ctx.orderConflicts, parsed.orderNo, parsed.tipo) || (reused.has(parsed) ? 'ORDER_IN_ACTIVE_FOLIO' : null)
 }
 
 function rowErrors(parsed, ctx, lookups) {
@@ -63,14 +63,15 @@ function rowErrors(parsed, ctx, lookups) {
   return [...[...missing].map((field) => ({ row: parsed.source.row, field, code: 'REQUIRED' })), ...invalid]
 }
 
-// Filas cuya orden ya aparecio en otro folio (anterior) del mismo archivo.
+// Filas por_orden cuya orden ya aparecio en otro folio (anterior) del mismo archivo.
+// Las filas por_destino pueden repartir una orden entre folios, como la captura.
 function findReusedOrders(parsedRows, groupOf) {
   const firstGroup = new Map()
   const reused = new Set()
   for (const parsed of parsedRows) {
     if (!parsed.orderNo) continue
     if (!firstGroup.has(parsed.orderNo)) firstGroup.set(parsed.orderNo, groupOf.get(parsed))
-    else if (firstGroup.get(parsed.orderNo) !== groupOf.get(parsed)) reused.add(parsed)
+    else if (firstGroup.get(parsed.orderNo) !== groupOf.get(parsed) && parsed.tipo !== 'por_destino') reused.add(parsed)
   }
   return reused
 }

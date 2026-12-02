@@ -47,6 +47,7 @@ import devUtilsRoutes from './modules/devoluciones/routes/utils.routes.js'
 // WMS Hub module routes
 import wmsHubRoutes from './modules/wms/routes/wms.routes.js'
 import dropscanImportRoutes from './modules/dropscan/routes/dropscanImport.routes.js'
+import surtidoImportRoutes from './modules/wms/routes/surtidoImport.routes.js'
 import inventoryImportRoutes from './modules/wms/routes/inventoryImport.routes.js'
 
 // Anormalidades module routes
@@ -267,6 +268,7 @@ app.use('/api/devoluciones', tenantContext, tenantDB, moduleGuard('devoluciones'
 app.use('/api/wmshub/dashboard', tenantContext, tenantDB, moduleGuard('surtido'), surtidoDashboardRoutes)
 app.use('/api/wmshub/pick-batch', tenantContext, tenantDB, moduleGuard('surtido'), pickBatchRoutes)
 app.use('/api/wmshub/inventory-import', tenantContext, tenantDB, moduleGuard('surtido'), inventoryImportRoutes)
+app.use('/api/wmshub/surtido-import', tenantContext, tenantDB, moduleGuard('surtido'), surtidoImportRoutes)
 app.use('/api/wmshub', tenantContext, tenantDB, moduleGuard('surtido'), wmsHubRoutes)
 
 // Anormalidades module

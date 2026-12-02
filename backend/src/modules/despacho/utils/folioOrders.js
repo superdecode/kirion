@@ -21,7 +21,7 @@ export async function findOrderConflicts(queryFn, tenantId, orderNos, excludeFol
             CASE WHEN fo.estado = 'devolucion' THEN 'cancelled' ELSE 'folio' END AS reason,
             f.folio_numero
      FROM dispatch_folio_orders fo
-     LEFT JOIN dispatch_folios f ON f.id = fo.folio_id
+     LEFT JOIN dispatch_folios f ON f.id = fo.folio_id AND f.tenant_id = fo.tenant_id
      WHERE fo.tenant_id = $1
        AND fo.outbound_order_no = ANY($2::text[])
        AND (
@@ -33,7 +33,7 @@ export async function findOrderConflicts(queryFn, tenantId, orderNos, excludeFol
            AND f.deleted_at IS NULL
          )
        )
-     ORDER BY fo.outbound_order_no, fo.created_at DESC`,
+     ORDER BY fo.outbound_order_no, (fo.estado = 'devolucion') DESC, fo.created_at DESC`,
     [tenantId, orderNos, excludeFolioId]
   )
   return res.rows

@@ -109,8 +109,17 @@ describe('previewDespachoImport', () => {
   it('shows the plan usage and rejects the excess folios', async () => {
     const store = makeStore({ plan: { limit: 10, used: '9' } })
     const { res } = await call(previewDespachoImport, [makeRow(1), makeRow(2)], { store })
-    expect(res.body.data.planLimit).toEqual({ limit: 10, used: 9 })
+    expect(res.body.data.planLimit).toEqual({ limit: 10, used: 9, remaining: 1, requested: 2, rejected: 1 })
     expect(res.body.data.groups[1].errors).toEqual([{ row: 2, field: null, code: 'PLAN_LIMIT_REACHED' }])
+  })
+
+  it('M3: planLimit tells how many folios the import asks for, what is left and how many do not fit', async () => {
+    const preview = async (plan, rows) => (await call(previewDespachoImport, rows, { store: makeStore({ plan }) })).res.body.data.planLimit
+    expect(await preview({ limit: 10, used: 2 }, [makeRow(1), makeRow(2)])).toEqual({ limit: 10, used: 2, remaining: 8, requested: 2, rejected: 0 })
+    expect(await preview({ limit: 10, used: 8 }, [makeRow(1), makeRow(2)])).toEqual({ limit: 10, used: 8, remaining: 2, requested: 2, rejected: 0 })
+    expect(await preview({ limit: 10, used: 10 }, [makeRow(1)])).toEqual({ limit: 10, used: 10, remaining: 0, requested: 1, rejected: 1 })
+    // Invalid folios do not ask for allowance.
+    expect(await preview({ limit: 10, used: 0 }, [makeRow(1, { operador: 'no@x.com' }), makeRow(2)])).toMatchObject({ requested: 1, rejected: 0 })
   })
 
   it('does not count the month when the plan has no limit', async () => {
@@ -132,7 +141,7 @@ describe('commitDespachoImport', () => {
       folioNo(1), TENANT, 'c1', 'u1', 5, '2026-12-01T00:00:00.000Z', 'por_orden', null, true, 'batch-1', 'A',
     ])
     const [orders] = callsWith(store, 'INSERT INTO dispatch_folio_orders')
-    expect(orders.params).toEqual([TENANT, 'folio-1', 'batch-1', 'ORD1', null])
+    expect(orders.params).toEqual([TENANT, 'folio-1', 'batch-1', 'ORD1', null, 2])
     const [scans] = callsWith(store, 'INSERT INTO dispatch_order_scans')
     expect(scans.sql).toContain('clock_timestamp()')
     expect(scans.params).toEqual([
@@ -164,9 +173,25 @@ describe('commitDespachoImport', () => {
     const [folio] = callsWith(store, 'INSERT INTO dispatch_folios')
     expect(folio.params[7]).toBe('Norte')
     const [orders] = callsWith(store, 'INSERT INTO dispatch_folio_orders')
-    expect(orders.params.slice(3)).toEqual(['ORD9', null, 'SIN-ORDEN', '{"forced_no_order":true}'])
+    expect(orders.params.slice(3)).toEqual(['ORD9', null, 1, 'SIN-ORDEN', '{"forced_no_order":true}', 1])
     const [scans] = callsWith(store, 'INSERT INTO dispatch_order_scans')
     expect(scans.params.filter((_, i) => i >= 3 && (i - 3) % 6 === 3)).toEqual(['ORD9', null])
+  })
+
+  it('M2: expected box count of each order equals the boxes imported for it, recipient stays empty', async () => {
+    const { store } = await call(commitDespachoImport, [
+      makeRow(1, { referencia: 'A', orden_salida: 'ORD1', codigo_caja: '11111111/1' }),
+      makeRow(2, { referencia: 'A', orden_salida: 'ORD1', codigo_caja: '11111111/2' }),
+      makeRow(3, { referencia: 'A', orden_salida: 'ORD1', codigo_caja: '11111111/3' }),
+      makeRow(4, { referencia: 'A', orden_salida: 'ORD2', codigo_caja: '22222222/1' }),
+    ])
+    const [orders] = callsWith(store, 'INSERT INTO dispatch_folio_orders')
+    expect(orders.sql).toContain('bultos_esperados')
+    expect(orders.sql).not.toContain('destinatario')
+    expect(orders.params.slice(3)).toEqual(['ORD1', null, 3, 'ORD2', null, 1])
+    // The progress statement is the capture rule: expected > 0 and scanned >= expected -> cargado.
+    const [progress] = callsWith(store, 'UPDATE dispatch_folio_orders')
+    expect(progress.sql).toContain("COALESCE(o.bultos_esperados, 0) > 0 AND counts.scanned >= o.bultos_esperados THEN 'cargado'")
   })
 
   it('syncs order progress in one statement, then counts the batch with exact rows', async () => {
@@ -248,7 +273,7 @@ describe('folio number collisions (aborted transaction needs a savepoint)', () =
     const { res } = await call(commitDespachoImport, [makeRow(1)], { store })
     expect(callsWith(store, 'INSERT INTO dispatch_folios')).toHaveLength(3)
     expect(callsWith(store, 'ROLLBACK TO SAVEPOINT')).toHaveLength(2)
-    expect(callsWith(store, 'RELEASE SAVEPOINT')).toHaveLength(1)
+    expect(callsWith(store, 'RELEASE SAVEPOINT')).toHaveLength(3)
     expect(res.body.data.created).toHaveLength(1)
     expect(res.body.data.rejected).toEqual([])
   })
@@ -282,6 +307,17 @@ describe('revalidation at commit', () => {
     const { res } = await call(commitDespachoImport, [makeRow(1)], { store })
     expect(callsWith(store, 'INSERT INTO dispatch_folios')).toEqual([])
     expect(res.body.data.rejected[0].errors).toEqual([{ row: 1, field: 'orden_salida', code: 'ORDER_CANCELLED' }])
+  })
+
+  it('M6: at commit, a por_destino folio may use an order that is in another folio, but not a cancelled one', async () => {
+    const store = makeStore({ conflicts: [{ outbound_order_no: 'ORD1', reason: 'folio', folio_numero: 'DSP-OLD-01' }] })
+    const allowed = await call(commitDespachoImport, [makeRow(1, { tipo: 'por_destino', destino: 'Norte' })], { store })
+    expect(allowed.res.body.data.created).toHaveLength(1)
+    const strict = await call(commitDespachoImport, [makeRow(2, { orden_salida: 'ORD1' })], { store })
+    expect(strict.res.body.data.rejected[0].errors).toEqual([{ row: 2, field: 'orden_salida', code: 'ORDER_IN_ACTIVE_FOLIO' }])
+    const cancelled = makeStore({ conflicts: [{ outbound_order_no: 'ORD3', reason: 'cancelled', folio_numero: null }] })
+    const denied = await call(commitDespachoImport, [makeRow(3, { tipo: 'por_destino', destino: 'Norte' })], { store: cancelled })
+    expect(denied.res.body.data.rejected[0].errors).toEqual([{ row: 3, field: 'orden_salida', code: 'ORDER_CANCELLED' }])
   })
 
   it('does not duplicate when the same request is sent twice at once', async () => {
@@ -347,4 +383,32 @@ describe('import timezone', () => {
     const { store } = await call(commitDespachoImport, [makeRow(1)], { req: { fullUser: { zona_horaria } } })
     expect(callsWith(store, 'INSERT INTO dispatch_order_scans')[0].params[8]).toBe(instant)
   })
+})
+
+it('rejects a payload over 4 MB before making any SQL calls', async () => {
+  const { res, store } = await call(commitDespachoImport, [makeRow(1)], { req: { headers: { 'content-length': '4194305' } } })
+  expect(res.statusCode).toBe(413)
+  expect(res.body.code).toBe('REQUEST_TOO_LARGE')
+  expect(store.log).toHaveLength(0)
+})
+
+it('writes a 5000-row folio below the SQL parameter limit', async () => {
+  const rows = Array.from({ length: 5000 }, (_, i) => makeRow(i + 1, { referencia: 'MAX' }))
+  const { res, store } = await call(commitDespachoImport, rows)
+  expect(res.body.data.created[0].rows).toBe(5000)
+  expect(callsWith(store, 'INSERT INTO dispatch_order_scans')[0].params).toHaveLength(30003)
+  expect(callsWith(store, 'INSERT INTO dispatch_folio_orders')[0].params).toHaveLength(15003)
+})
+
+it('rejects a folio whose scan operator is deactivated while waiting for the lock', async () => {
+  const store = makeStore()
+  const req = makeReq(store, { rows: [makeRow(1)] })
+  const run = req.tTransaction
+  req.tTransaction = (cb) => run((client) => cb({
+    query: (sql, params) => sql.includes('FROM usuarios') ? Promise.resolve({ rows: [] }) : client.query(sql, params),
+  }))
+  const res = makeRes()
+  await commitDespachoImport(req, res)
+  expect(res.body.data.rejected[0]?.errors).toEqual([{ row: 1, field: 'operador', code: 'UNKNOWN_OPERATOR' }])
+  expect(callsWith(store, 'INSERT INTO dispatch_folios')).toHaveLength(0)
 })

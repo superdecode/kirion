@@ -1,7 +1,7 @@
-import { tenantLockKey } from '../../../shared/utils/tenantLock.js'
+import { lockDespachoWrites } from './despachoWriteLock.js'
 import { insertFolioWithNumero } from './folioNumero.js'
 import { FOLIO_ORDERS_PROGRESS_SQL, UNASSIGNED_ORDER_NO } from './folioOrders.js'
-import { findExistingScans, findOrderConflictMap, findPlanUsage } from './despachoImportData.js'
+import { findExistingScans, findInactiveImportActors, findOrderConflictMap, findPlanUsage } from './despachoImportData.js'
 import { orderConflictCode, existingScanCode } from './despachoImportChecks.js'
 
 /**
@@ -9,6 +9,10 @@ import { orderConflictCode, existingScanCode } from './despachoImportChecks.js'
  * fechas originales de cada escaneo. fecha_salida es la del archivo; created_at y
  * updated_at son el momento de la importacion. dispatch_order_scans.validated_at es
  * timestamptz: se escribe el instante exacto.
+ *
+ * bultos_esperados de cada orden = cajas importadas de esa orden (el archivo no trae la
+ * hoja de salidas): la regla de estado de la captura la marca completa y el detalle del
+ * folio muestra 100% y N/N. El destinatario queda vacio.
  */
 
 const INSERT_BATCH_SQL = `INSERT INTO import_batches
@@ -39,9 +43,9 @@ const orderKey = (order) => order.orderNo ?? UNASSIGNED_ORDER_NO
 const orderNotes = (order) => (order.orderNo === null ? JSON.stringify({ forced_no_order: true }) : null)
 
 function insertOrdersSql(count) {
-  const rows = Array.from({ length: count }, (_, i) => `($1,$2,$${4 + i * 2},$${5 + i * 2},0,$3)`)
+  const rows = Array.from({ length: count }, (_, i) => `($1,$2,$${4 + i * 3},$${5 + i * 3},$${6 + i * 3},0,$3)`)
   return `INSERT INTO dispatch_folio_orders
-    (tenant_id, folio_id, outbound_order_no, notas, bultos, import_batch_id)
+    (tenant_id, folio_id, outbound_order_no, notas, bultos_esperados, bultos, import_batch_id)
   VALUES ${rows.join(',')}
   RETURNING id, outbound_order_no`
 }
@@ -70,7 +74,7 @@ function scanParams(record, orderIds) {
 }
 
 async function insertOrders(client, { tenantId, batchId, folioId, record }) {
-  const params = [tenantId, folioId, batchId, ...record.orders.flatMap((order) => [orderKey(order), orderNotes(order)])]
+  const params = [tenantId, folioId, batchId, ...record.orders.flatMap((order) => [orderKey(order), orderNotes(order), order.scans.length])]
   const result = await client.query(insertOrdersSql(record.orders.length), params)
   return new Map(result.rows.map((row) => [row.outbound_order_no, row.id]))
 }
@@ -80,16 +84,17 @@ async function revalidate(run, { tenantId, tz, record }) {
   const realOrders = record.orders.filter((order) => order.orderNo !== null)
   const conflicts = await findOrderConflictMap(run, tenantId, realOrders.map((order) => order.orderNo))
   const orderErrors = realOrders.flatMap((order) => {
-    const code = orderConflictCode(conflicts, order.orderNo)
+    const code = orderConflictCode(conflicts, order.orderNo, record.tipo)
     return code ? order.scans.map((scan) => ({ row: scan.row, field: 'orden_salida', code })) : []
   })
   const scans = record.orders.flatMap((order) => order.scans.map((scan) => ({ scan, orderNo: order.orderNo })))
+  const actorErrors = await findInactiveImportActors(run, tenantId, record, scans)
   const existing = await findExistingScans(run, tenantId, scans.map(({ scan }) => scan.code))
   const boxErrors = scans.flatMap(({ scan, orderNo }) => {
     const code = existingScanCode(existing.get(scan.code) || [], { scannedAt: new Date(scan.scannedAt), orderNo }, tz)
     return code ? [{ row: scan.row, field: 'codigo_caja', code }] : []
   })
-  return [...orderErrors, ...boxErrors].sort((a, b) => a.row - b.row)
+  return [...orderErrors, ...actorErrors, ...boxErrors].sort((a, b) => a.row - b.row)
 }
 
 /**
@@ -98,15 +103,16 @@ async function revalidate(run, { tenantId, tz, record }) {
  * @returns {Promise<{planLimit: object} | {errors: object[]} | {folio: {id: string, folio_numero: string}, boxes: number, orders: number}>}
  *   planLimit y errors no escriben nada.
  */
-export async function writeFolio(client, { tenantId, batchId, tz, reference, record }) {
+export async function writeFolio(client, { tenantId, batchId, tz, reference, record, isOutOfTime = () => false }) {
   const run = (sql, params) => client.query(sql, params)
-  // Serializa importaciones: la captura no usa lock y se protege con el indice unico y el reintento.
-  await client.query('SELECT pg_advisory_xact_lock($1::bigint)', [tenantLockKey(tenantId, 'despacho-folio')])
+  await lockDespachoWrites(client, tenantId)
+  if (isOutOfTime()) return { notProcessed: true }
   const usage = await findPlanUsage(run, tenantId)
   if (usage.limit !== null && usage.used >= usage.limit) return { planLimit: usage }
   const errors = await revalidate(run, { tenantId, tz, record })
   if (errors.length > 0) return { errors }
 
+  if (isOutOfTime()) return { notProcessed: true }
   const folio = await insertFolioWithNumero(client, {
     tenantId, tz, sql: INSERT_FOLIO_SQL,
     values: [

@@ -113,7 +113,8 @@ router.get('/',
            ORDER BY semana`,
           [req.tenantId, dateStart, dateEnd]
         ),
-        // Tiempo promedio entre creación y cierre
+        // Tiempo promedio entre creación y cierre. Los folios importados quedan fuera: su
+        // created_at es el momento de la importación, no el de la captura.
         client.query(
           `SELECT
              ROUND(AVG(EXTRACT(EPOCH FROM (fecha_salida - created_at))/3600)::numeric, 1) AS horas_promedio
@@ -121,6 +122,7 @@ router.get('/',
            WHERE tenant_id = $1
              AND estado = 'cerrado'
              AND fecha_salida IS NOT NULL
+             AND import_batch_id IS NULL
              AND ${instantDateInTZ('created_at', tz)} BETWEEN $2 AND $3`,
           [req.tenantId, dateStart, dateEnd]
         ),

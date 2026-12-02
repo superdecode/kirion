@@ -3,8 +3,9 @@ import { normalizeScanCode } from '../../../shared/utils/codeNormalization.js'
 import { authenticateToken, loadFullUser, auditLog } from '../../../shared/middleware/auth.js'
 import { requireAnyPermission, requirePermission } from '../../../shared/middleware/permissions.js'
 import { instantDateInTZ } from '../../../shared/utils/dateUtils.js'
-import { checkModuleLimit } from '../../middleware/usageGuard.js'
-import { nextFolioNumero } from '../utils/folioNumero.js'
+import { lockDespachoWrites } from '../utils/despachoWriteLock.js'
+import { checkModuleLimitForUpdate } from '../../middleware/usageGuard.js'
+import { insertFolioWithNumero } from '../utils/folioNumero.js'
 import {
   findOrderConflicts, ORDER_PROGRESS_BY_ID_SQL, UNASSIGNED_ORDER_NO, DESPACHO_LIMIT_FIELD, DESPACHO_MONTH_COUNT_SQL,
 } from '../utils/folioOrders.js'
@@ -26,11 +27,6 @@ const requireDespachoValidar = (action) => requireAnyPermission([
   { modulePath: 'despacho.folios', action },
   { modulePath: 'despacho.ordenes', action },
 ])
-
-async function generateFolioNumero(req) {
-  const tz = req.fullUser?.zona_horaria || 'America/Mexico_City'
-  return nextFolioNumero(req.tQuery, { tenantId: req.tenantId, tz })
-}
 
 async function syncOrderProgressByOrderNo(req, folioId, orderNo) {
   if (!orderNo) return
@@ -83,10 +79,10 @@ async function getFolioDetail(req, folioId) {
               us.nombre_completo AS operador_nombre,
               COUNT(fo.id) AS total_ordenes
        FROM dispatch_folios f
-       LEFT JOIN dispatch_conductores c ON c.id = f.conductor_id
-       LEFT JOIN dispatch_unidades u ON u.id = f.unidad_id
-       LEFT JOIN usuarios us ON us.id = f.operador_id
-       LEFT JOIN dispatch_folio_orders fo ON fo.folio_id = f.id
+       LEFT JOIN dispatch_conductores c ON c.id = f.conductor_id AND c.tenant_id = f.tenant_id
+       LEFT JOIN dispatch_unidades u ON u.id = f.unidad_id AND u.tenant_id = f.tenant_id
+       LEFT JOIN usuarios us ON us.id = f.operador_id AND us.tenant_id = f.tenant_id
+       LEFT JOIN dispatch_folio_orders fo ON fo.folio_id = f.id AND fo.tenant_id = f.tenant_id
        WHERE f.id = $1 AND f.tenant_id = $2 AND f.deleted_at IS NULL
        GROUP BY f.id, c.nombre, c.licencia, c.telefono, u.placa, u.tipo, us.nombre_completo`,
       [folioId, req.tenantId]
@@ -192,10 +188,10 @@ router.get('/',
                   WHERE dos.folio_id = f.id AND dos.tenant_id = f.tenant_id AND dos.codigo_caja IS NOT NULL
                 ) AS box_codes
          FROM dispatch_folios f
-         LEFT JOIN dispatch_conductores c ON c.id = f.conductor_id
-         LEFT JOIN dispatch_unidades u ON u.id = f.unidad_id
-         LEFT JOIN usuarios us ON us.id = f.operador_id
-         LEFT JOIN dispatch_folio_orders fo ON fo.folio_id = f.id
+         LEFT JOIN dispatch_conductores c ON c.id = f.conductor_id AND c.tenant_id = f.tenant_id
+         LEFT JOIN dispatch_unidades u ON u.id = f.unidad_id AND u.tenant_id = f.tenant_id
+         LEFT JOIN usuarios us ON us.id = f.operador_id AND us.tenant_id = f.tenant_id
+         LEFT JOIN dispatch_folio_orders fo ON fo.folio_id = f.id AND fo.tenant_id = f.tenant_id
          WHERE ${where.join(' AND ')}
          GROUP BY f.id, c.nombre, u.placa, u.tipo, us.nombre_completo
          ORDER BY (f.estado IN ('borrador','en_proceso')) DESC, f.created_at DESC
@@ -286,6 +282,7 @@ router.post('/ordenes/cancelar',
       if (!cleanNota) return res.status(400).json({ error: 'La nota de cancelación es requerida' })
 
       const result = await req.tTransaction(async (client) => {
+        await lockDespachoWrites(client, req.tenantId)
         const existingRes = await client.query(
           `SELECT fo.id, fo.folio_id, f.folio_numero, f.estado AS folio_estado
            FROM dispatch_folio_orders fo
@@ -379,34 +376,27 @@ router.post('/',
   requireDespachoValidar('crear'),
   async (req, res) => {
     try {
-      const limitCheck = await checkModuleLimit(
-        req.tenantId,
-        DESPACHO_LIMIT_FIELD,
-        DESPACHO_MONTH_COUNT_SQL
-      )
-      if (limitCheck.limited) {
-        return res.status(402).json({
-          error: 'Límite mensual del plan alcanzado para Despacho.',
-          code: 'PLAN_LIMIT_REACHED',
-          used: limitCheck.used,
-          limit: limitCheck.limit,
-        })
-      }
-
       const { conductor_id = null, unidad_id = null, notas = '', tipo = 'por_orden', destino = null, orders = [], validar_etiquetado = true } = req.body
       const fecha_salida = req.body.fecha_salida === '' ? null : (req.body.fecha_salida ?? null)
       if (!conductor_id || !unidad_id || !fecha_salida) {
         return res.status(400).json({ error: 'Conductor, unidad y fecha de salida son obligatorios para crear el folio' })
       }
-      const folio_numero = await generateFolioNumero(req)
+      const tz = req.fullUser?.zona_horaria || 'America/Mexico_City'
       const result = await req.tTransaction(async (client) => {
-        const folioInsert = await client.query(
-          `INSERT INTO dispatch_folios (tenant_id, folio_numero, conductor_id, unidad_id, operador_id, fecha_salida, notas, tipo, destino, validar_etiquetado)
+        await lockDespachoWrites(client, req.tenantId)
+        const usage = await checkModuleLimitForUpdate(client, req.tenantId, DESPACHO_LIMIT_FIELD, DESPACHO_MONTH_COUNT_SQL)
+        if (usage.limited) return { usage }
+        // The number is computed and inserted inside the transaction under a SAVEPOINT
+        // retry, so a concurrent capture or import taking the same number (23505) cannot
+        // abort it.
+        const folio = await insertFolioWithNumero(client, {
+          tenantId: req.tenantId,
+          tz,
+          sql: `INSERT INTO dispatch_folios (folio_numero, tenant_id, conductor_id, unidad_id, operador_id, fecha_salida, notas, tipo, destino, validar_etiquetado)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
            RETURNING *`,
-          [req.tenantId, folio_numero, conductor_id, unidad_id, req.user.id, fecha_salida, notas || null, tipo, destino || null, validar_etiquetado !== false]
-        )
-        const folio = folioInsert.rows[0]
+          values: [req.tenantId, conductor_id, unidad_id, req.user.id, fecha_salida, notas || null, tipo, destino || null, validar_etiquetado !== false],
+        })
 
         const normalizedOrders = Array.isArray(orders)
           ? orders
@@ -456,7 +446,15 @@ router.post('/',
 
         return { folio, orders_added: normalizedOrders.length }
       })
-      auditLog(req, 'DESPACHO_FOLIO_CREATE', 'dispatch_folio', result.folio.id, { folio_numero, tipo, orders_added: result.orders_added })
+      if (result.usage) {
+        return res.status(402).json({
+          error: 'Límite mensual del plan alcanzado para Despacho.',
+          code: 'PLAN_LIMIT_REACHED',
+          used: result.usage.used,
+          limit: result.usage.limit,
+        })
+      }
+      auditLog(req, 'DESPACHO_FOLIO_CREATE', 'dispatch_folio', result.folio.id, { folio_numero: result.folio.folio_numero, tipo, orders_added: result.orders_added })
       res.status(201).json({ folio: result.folio, orders_added: result.orders_added })
     } catch (error) {
       if (error.status === 409) {
@@ -630,43 +628,50 @@ router.post('/:id/orders/bulk',
       if (!Array.isArray(orders) || orders.length === 0) {
         return res.status(400).json({ error: 'orders array requerido' })
       }
-      const folioRes = await req.tQuery(
-        `SELECT estado FROM dispatch_folios WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`,
-        [req.params.id, req.tenantId]
-      )
-      if (folioRes.rows.length === 0) return res.status(404).json({ error: 'Folio no encontrado' })
-      if (!['borrador','en_proceso'].includes(folioRes.rows[0].estado)) {
-        return res.status(409).json({ error: 'El folio no acepta más órdenes' })
-      }
-
-      // Cancelled orders, or orders already sitting in another active/confirmed folio,
-      // must be discarded from a por_destino bulk add instead of silently duplicated.
-      const candidateNos = [...new Set(orders.map(o => o.outbound_order_no).filter(Boolean))]
-      const conflicts = await findOrderConflicts(req.tQuery.bind(req), req.tenantId, candidateNos, req.params.id)
-      const blockedNos = new Set(conflicts.map(c => c.outbound_order_no))
-      const acceptedOrders = orders.filter(o => o.outbound_order_no && !blockedNos.has(o.outbound_order_no))
-
-      // Insert accepted orders — skip in-folio duplicates silently
-      for (const o of acceptedOrders) {
-        const notes = typeof o.notas === 'string'
-          ? o.notas
-          : o.notas
-            ? JSON.stringify(o.notas)
-            : null
-        await req.tQuery(
-          `INSERT INTO dispatch_folio_orders
-             (tenant_id, folio_id, outbound_order_no, destinatario, bultos, bultos_esperados, notas, outbound_date)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-           ON CONFLICT (tenant_id, folio_id, outbound_order_no) DO NOTHING`,
-          [req.tenantId, req.params.id, o.outbound_order_no,
-           o.destinatario || null, o.bultos || 0, o.bultos_esperados || null, notes, o.outbound_date || null]
+      const outcome = await req.tTransaction(async (client) => {
+        await lockDespachoWrites(client, req.tenantId)
+        const run = (sql, params) => client.query(sql, params)
+        const folioRes = await run(
+          `SELECT estado FROM dispatch_folios WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL FOR UPDATE`,
+          [req.params.id, req.tenantId]
         )
-      }
-      await req.tQuery(
-        `UPDATE dispatch_folios SET estado = 'en_proceso', updated_at = now()
-         WHERE id = $1 AND tenant_id = $2 AND estado = 'borrador'`,
-        [req.params.id, req.tenantId]
-      )
+        if (folioRes.rows.length === 0) return { status: 404, body: { error: 'Folio no encontrado' } }
+        if (!['borrador','en_proceso'].includes(folioRes.rows[0].estado)) {
+          return { status: 409, body: { error: 'El folio no acepta más órdenes' } }
+        }
+
+        // Cancelled orders, or orders already sitting in another active/confirmed folio,
+        // must be discarded from a por_destino bulk add instead of silently duplicated.
+        const candidateNos = [...new Set(orders.map(o => o.outbound_order_no).filter(Boolean))]
+        const conflicts = await findOrderConflicts(run, req.tenantId, candidateNos, req.params.id)
+        const blockedNos = new Set(conflicts.map(c => c.outbound_order_no))
+        const acceptedOrders = orders.filter(o => o.outbound_order_no && !blockedNos.has(o.outbound_order_no))
+
+        // Insert accepted orders — skip in-folio duplicates silently
+        for (const o of acceptedOrders) {
+          const notes = typeof o.notas === 'string'
+            ? o.notas
+            : o.notas
+              ? JSON.stringify(o.notas)
+              : null
+          await run(
+            `INSERT INTO dispatch_folio_orders
+               (tenant_id, folio_id, outbound_order_no, destinatario, bultos, bultos_esperados, notas, outbound_date)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+             ON CONFLICT (tenant_id, folio_id, outbound_order_no) DO NOTHING`,
+            [req.tenantId, req.params.id, o.outbound_order_no,
+             o.destinatario || null, o.bultos || 0, o.bultos_esperados || null, notes, o.outbound_date || null]
+          )
+        }
+        await run(
+          `UPDATE dispatch_folios SET estado = 'en_proceso', updated_at = now()
+           WHERE id = $1 AND tenant_id = $2 AND estado = 'borrador'`,
+          [req.params.id, req.tenantId]
+        )
+        return { acceptedOrders, conflicts }
+      })
+      if (outcome.status) return res.status(outcome.status).json(outcome.body)
+      const { acceptedOrders, conflicts } = outcome
       const detail = await getFolioDetail(req, req.params.id)
       auditLog(req, 'DESPACHO_FOLIO_ORDER_ADD', 'dispatch_folio', req.params.id, {
         bulk: true,
@@ -1114,43 +1119,50 @@ router.post('/:id/orders',
       const { outbound_order_no, destinatario = null, bultos = 1, bultos_esperados = null, notas = '', outbound_date = null } = req.body
       if (!outbound_order_no) return res.status(400).json({ error: 'outbound_order_no es requerido' })
 
-      const folioRes = await req.tQuery(
-        `SELECT estado FROM dispatch_folios WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`,
-        [req.params.id, req.tenantId]
-      )
-      if (folioRes.rows.length === 0) return res.status(404).json({ error: 'Folio no encontrado' })
-      if (!['borrador','en_proceso'].includes(folioRes.rows[0].estado)) {
-        return res.status(409).json({ error: 'El folio no acepta más órdenes' })
-      }
+      const outcome = await req.tTransaction(async (client) => {
+        await lockDespachoWrites(client, req.tenantId)
+        const run = (sql, params) => client.query(sql, params)
+        const folioRes = await run(
+          `SELECT estado FROM dispatch_folios WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL FOR UPDATE`,
+          [req.params.id, req.tenantId]
+        )
+        if (folioRes.rows.length === 0) return { status: 404, body: { error: 'Folio no encontrado' } }
+        if (!['borrador','en_proceso'].includes(folioRes.rows[0].estado)) {
+          return { status: 409, body: { error: 'El folio no acepta más órdenes' } }
+        }
 
-      // Reject duplicate within same folio
-      const dupeRes = await req.tQuery(
-        `SELECT id FROM dispatch_folio_orders
-         WHERE tenant_id = $1 AND folio_id = $2 AND outbound_order_no = $3`,
-        [req.tenantId, req.params.id, outbound_order_no]
-      )
-      if (dupeRes.rows.length > 0) {
-        return res.status(409).json({ error: 'Esta orden ya está registrada en este folio' })
-      }
+        // Reject duplicate within same folio
+        const dupeRes = await run(
+          `SELECT id FROM dispatch_folio_orders
+           WHERE tenant_id = $1 AND folio_id = $2 AND outbound_order_no = $3`,
+          [req.tenantId, req.params.id, outbound_order_no]
+        )
+        if (dupeRes.rows.length > 0) {
+          return { status: 409, body: { error: 'Esta orden ya está registrada en este folio' } }
+        }
 
-      // Reject if the order is cancelled or belongs to another active/confirmed folio
-      const conflicts = await findOrderConflicts(req.tQuery.bind(req), req.tenantId, [outbound_order_no], req.params.id)
-      if (conflicts.length > 0) {
-        return res.status(409).json({ error: conflictErrorMessage(conflicts), code: 'ORDER_ALREADY_IN_ACTIVE_FOLIO' })
-      }
+        // Reject if the order is cancelled or belongs to another active/confirmed folio
+        const conflicts = await findOrderConflicts(run, req.tenantId, [outbound_order_no], req.params.id)
+        if (conflicts.length > 0) {
+          return { status: 409, body: { error: conflictErrorMessage(conflicts), code: 'ORDER_ALREADY_IN_ACTIVE_FOLIO' } }
+        }
 
-      const result = await req.tQuery(
-        `INSERT INTO dispatch_folio_orders
-           (tenant_id, folio_id, outbound_order_no, destinatario, bultos, bultos_esperados, notas, outbound_date)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-         RETURNING *`,
-        [req.tenantId, req.params.id, outbound_order_no, destinatario, bultos, bultos_esperados, notas || null, outbound_date || null]
-      )
-      await req.tQuery(
-        `UPDATE dispatch_folios SET estado = 'en_proceso', updated_at = now()
-         WHERE id = $1 AND tenant_id = $2 AND estado = 'borrador'`,
-        [req.params.id, req.tenantId]
-      )
+        const result = await run(
+          `INSERT INTO dispatch_folio_orders
+             (tenant_id, folio_id, outbound_order_no, destinatario, bultos, bultos_esperados, notas, outbound_date)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+           RETURNING *`,
+          [req.tenantId, req.params.id, outbound_order_no, destinatario, bultos, bultos_esperados, notas || null, outbound_date || null]
+        )
+        await run(
+          `UPDATE dispatch_folios SET estado = 'en_proceso', updated_at = now()
+           WHERE id = $1 AND tenant_id = $2 AND estado = 'borrador'`,
+          [req.params.id, req.tenantId]
+        )
+        return { result }
+      })
+      if (outcome.status) return res.status(outcome.status).json(outcome.body)
+      const { result } = outcome
       const detail = await getFolioDetail(req, req.params.id)
       auditLog(req, 'DESPACHO_FOLIO_ORDER_ADD', 'dispatch_folio', req.params.id, {
         outbound_order_no,
@@ -1209,8 +1221,11 @@ router.post('/:id/orders/:orderId/scans',
       const codigoCajaPrevio = codigo_caja_previo ? normalizeScanCode(codigo_caja_previo) : null
 
       const folioRes = await req.tQuery(
-        `SELECT estado FROM dispatch_folios WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`,
-        [req.params.id, req.tenantId]
+        `SELECT f.estado
+         FROM dispatch_folio_orders o
+         JOIN dispatch_folios f ON f.id = o.folio_id AND f.tenant_id = o.tenant_id
+         WHERE o.tenant_id = $1 AND f.id = $2 AND o.id = $3 AND f.deleted_at IS NULL`,
+        [req.tenantId, req.params.id, req.params.orderId]
       )
       if (!folioRes.rows.length || !['borrador','en_proceso'].includes(folioRes.rows[0].estado)) {
         return res.status(409).json({ error: 'Folio no editable' })

@@ -22,7 +22,7 @@ const UNIDADES_SQL = `SELECT id, placa FROM dispatch_unidades WHERE tenant_id = 
 const EXISTING_SCANS_SQL = `SELECT s.codigo_caja, s.validated_at, f.folio_numero,
          COALESCE(s.matched_order_no, fo.outbound_order_no) AS order_no
   FROM dispatch_order_scans s
-  LEFT JOIN dispatch_folio_orders fo ON fo.id = s.folio_order_id
+  LEFT JOIN dispatch_folio_orders fo ON fo.id = s.folio_order_id AND fo.tenant_id = s.tenant_id
   JOIN dispatch_folios f ON f.id = COALESCE(s.folio_id, fo.folio_id)
   WHERE s.tenant_id = $1 AND s.codigo_caja = ANY($2::text[]) AND NOT s.es_sku
     AND f.tenant_id = $1 AND f.estado != 'cancelado' AND f.deleted_at IS NULL`
@@ -94,4 +94,26 @@ export async function loadDespachoImportLookups(runQuery, tenantId, rows) {
     existingScans,
     planUsage,
   }
+}
+
+export async function findInactiveImportActors(run, tenantId, record, scans) {
+  const operatorIds = [...new Set(scans.map(({ scan }) => scan.operatorId))]
+  const conductores = await run(
+    'SELECT id FROM dispatch_conductores WHERE tenant_id = $1 AND id = $2 AND activo = true FOR SHARE',
+    [tenantId, record.conductorId],
+  )
+  const unidades = await run(
+    'SELECT id FROM dispatch_unidades WHERE tenant_id = $1 AND id = $2 AND activo = true FOR SHARE',
+    [tenantId, record.unidadId],
+  )
+  const operators = await run(
+    "SELECT id FROM usuarios WHERE tenant_id = $1 AND id = ANY($2::int[]) AND estado = 'ACTIVO' FOR SHARE",
+    [tenantId, operatorIds],
+  )
+  const active = new Set(operators.rows.map((operator) => operator.id))
+  return scans.flatMap(({ scan }) => [
+    ...(!conductores.rows.length ? [{ row: scan.row, field: 'conductor', code: 'UNKNOWN_CONDUCTOR' }] : []),
+    ...(!unidades.rows.length ? [{ row: scan.row, field: 'unidad', code: 'UNKNOWN_UNIDAD' }] : []),
+    ...(!active.has(scan.operatorId) ? [{ row: scan.row, field: 'operador', code: 'UNKNOWN_OPERATOR' }] : []),
+  ])
 }

@@ -25,7 +25,20 @@ export const DESPACHO_CELL_LIMITS = Object.fromEntries(
 async function planImport(req, rows, tz) {
   const { planUsage, ...lookups } = await loadDespachoImportLookups(req.tQuery, req.tenantId, rows)
   const plan = buildDespachoImportPlan(rows, { ...lookups, planUsage, tz, now: new Date() })
-  return { plan, extra: { planLimit: planUsage } }
+  return { plan, extra: { planLimit: describePlanLimit(planUsage, plan) } }
+}
+
+// Sin limite: solo el uso. Con limite: lo que el archivo pide, lo que queda y lo que no cabe
+// (los folios que exceden vienen rechazados con PLAN_LIMIT_REACHED), para avisar en la vista previa.
+function describePlanLimit(planUsage, plan) {
+  if (planUsage.limit === null || planUsage.limit === undefined) return planUsage
+  const rejected = plan.groups.filter((group) => group.errors.some((error) => error.code === 'PLAN_LIMIT_REACHED')).length
+  return {
+    ...planUsage,
+    remaining: Math.max(planUsage.limit - planUsage.used, 0),
+    requested: plan.summary.records + rejected,
+    rejected,
+  }
 }
 
 function toPreviewGroup(group) {

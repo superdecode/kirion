@@ -1,6 +1,6 @@
 import { isDatabaseUnavailableError } from '../../config/database.js'
 import { auditLog } from '../middleware/auth.js'
-import { importRowsError, importTimezone, importFileName, sendImportError } from './importRequest.js'
+import { importRowsError, importRequestTooLarge, importTimezone, importFileName, sendImportError } from './importRequest.js'
 
 /**
  * Bucle comun de la vista previa y la confirmacion de un importador de registros
@@ -103,9 +103,12 @@ async function runImport(config, req, isOutOfTime) {
  */
 export function createPreviewHandler(config) {
   return async (req, res) => {
+    if (importRequestTooLarge(req)) return sendImportError(res, 413, 'REQUEST_TOO_LARGE')
     const rows = req.body?.rows
     const invalid = importRowsError(rows, config.cellLimits)
     if (invalid) return sendImportError(res, 400, invalid)
+    const extraError = config.extraRequestError?.(req.body)
+    if (extraError) return sendImportError(res, 400, extraError)
     try {
       const { plan, extra } = await config.planImport(req, rows, importTimezone(req))
       const toPreview = config.toPreviewGroup || ((group) => group)
@@ -130,8 +133,11 @@ export function createPreviewHandler(config) {
 export function commitHandlerFactory(config) {
   return ({ clock = Date.now, budgetMs = COMMIT_TIME_BUDGET_MS } = {}) => async (req, res) => {
     const startedAt = clock()
+    if (importRequestTooLarge(req)) return sendImportError(res, 413, 'REQUEST_TOO_LARGE')
     const invalid = importRowsError(req.body?.rows, config.cellLimits)
     if (invalid) return sendImportError(res, 400, invalid)
+    const extraError = config.extraRequestError?.(req.body)
+    if (extraError) return sendImportError(res, 400, extraError)
     try {
       const data = await runImport(config, req, () => clock() - startedAt >= budgetMs)
       return res.json({ success: true, data })

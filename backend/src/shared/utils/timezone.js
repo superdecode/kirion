@@ -10,8 +10,11 @@ function partsToObject(parts) {
   return Object.fromEntries(parts.map(part => [part.type, part.value]))
 }
 
-function getOffsetMsAtInstant(instantMs, timeZone) {
-  const dtf = new Intl.DateTimeFormat('en-US', {
+const offsetFormatters = new Map()
+
+function offsetFormatter(timeZone) {
+  if (offsetFormatters.has(timeZone)) return offsetFormatters.get(timeZone)
+  const formatter = new Intl.DateTimeFormat('en-US', {
     timeZone,
     hour12: false,
     year: 'numeric',
@@ -23,7 +26,12 @@ function getOffsetMsAtInstant(instantMs, timeZone) {
     fractionalSecondDigits: 3,
   })
 
-  const parts = partsToObject(dtf.formatToParts(new Date(instantMs)))
+  offsetFormatters.set(timeZone, formatter)
+  return formatter
+}
+
+function getOffsetMsAtInstant(instantMs, timeZone) {
+  const parts = partsToObject(offsetFormatter(timeZone).formatToParts(new Date(instantMs)))
   const zonedAsUtc = Date.UTC(
     Number(parts.year),
     Number(parts.month) - 1,
@@ -39,10 +47,11 @@ function getOffsetMsAtInstant(instantMs, timeZone) {
 
 export function zonedDateTimeToUtc({ year, month, day, hour = 0, minute = 0, second = 0, millisecond = 0 }, timeZone) {
   const guessedUtc = Date.UTC(year, month - 1, day, hour, minute, second, millisecond)
-  let resolvedUtc = guessedUtc - getOffsetMsAtInstant(guessedUtc, timeZone)
+  const guessedOffset = getOffsetMsAtInstant(guessedUtc, timeZone)
+  let resolvedUtc = guessedUtc - guessedOffset
   const resolvedOffset = getOffsetMsAtInstant(resolvedUtc, timeZone)
 
-  if (resolvedOffset !== getOffsetMsAtInstant(guessedUtc, timeZone)) {
+  if (resolvedOffset !== guessedOffset) {
     resolvedUtc = guessedUtc - resolvedOffset
   }
 

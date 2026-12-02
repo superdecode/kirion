@@ -56,6 +56,7 @@ export async function insertFolioWithNumero(client, { tenantId, tz, now, sql, va
       return result.rows[0]
     } catch (error) {
       await client.query(`ROLLBACK TO SAVEPOINT ${SAVEPOINT}`)
+      await client.query(`RELEASE SAVEPOINT ${SAVEPOINT}`)
       if (error.code !== '23505' || attempt === MAX_NUMBER_ATTEMPTS - 1) throw error
     }
   }

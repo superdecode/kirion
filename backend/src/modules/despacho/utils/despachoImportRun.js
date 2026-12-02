@@ -20,11 +20,12 @@ async function auditFolio(req, { batchId, group, result }) {
 /**
  * @returns {Promise<{created: object[], rejected: object[]}>}
  */
-export async function writeDespachoGroup(req, { tz, batchId, group }) {
+export async function writeDespachoGroup(req, { tz, batchId, group, isOutOfTime }) {
   const { record, reference } = group
   const result = await req.tTransaction((client) => writeFolio(client, {
-    tenantId: req.tenantId, batchId, tz, reference, record,
+    tenantId: req.tenantId, batchId, tz, reference, record, isOutOfTime,
   }))
+  if (result.notProcessed) return { rejected: [rejectGroup(group, groupErrors(group, 'NOT_PROCESSED'))] }
   if (result.planLimit) {
     return { created: [], rejected: [rejectGroup(group, groupErrors(group, 'PLAN_LIMIT_REACHED'))] }
   }

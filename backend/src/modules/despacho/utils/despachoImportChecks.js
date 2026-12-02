@@ -6,14 +6,21 @@ import { localDay } from '../../../shared/import/importCore.js'
  */
 
 /**
+ * La captura solo rechaza ordenes canceladas al armar un folio por_destino (puede partir
+ * una orden entre varios folios); por_orden mantiene la regla de POST /: una orden en otro
+ * folio activo tampoco entra. Las cajas siguen con sus propias reglas de duplicados.
+ *
  * @param {Map<string, 'cancelled' | 'folio'>} conflicts por numero de orden
+ * @param {string | null} orderNo
+ * @param {string} tipo 'por_orden' o 'por_destino'
  * @returns {string | null}
  */
-export function orderConflictCode(conflicts, orderNo) {
+export function orderConflictCode(conflicts, orderNo, tipo) {
   if (!orderNo) return null
   const reason = conflicts.get(orderNo)
   if (!reason) return null
-  return reason === 'cancelled' ? 'ORDER_CANCELLED' : 'ORDER_IN_ACTIVE_FOLIO'
+  if (reason === 'cancelled') return 'ORDER_CANCELLED'
+  return tipo === 'por_destino' ? null : 'ORDER_IN_ACTIVE_FOLIO'
 }
 
 /**

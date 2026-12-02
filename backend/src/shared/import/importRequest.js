@@ -53,3 +53,10 @@ export function importFileName(value) {
 export function sendImportError(res, status, code) {
   return res.status(status).json({ success: false, error: code, code })
 }
+
+const MAX_IMPORT_REQUEST_BYTES = 4 * 1024 * 1024
+
+export function importRequestTooLarge(req) {
+  return Number(req.headers?.['content-length']) > MAX_IMPORT_REQUEST_BYTES
+    || Buffer.byteLength(JSON.stringify(req.body ?? {})) > MAX_IMPORT_REQUEST_BYTES
+}

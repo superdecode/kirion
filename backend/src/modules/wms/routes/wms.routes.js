@@ -10,6 +10,9 @@ import {
   compactCanonicalCode, normalizeExpectedBoxes, matchExpectedBox,
   normalizeOptionalText, parsePositiveInt,
 } from '../utils/pickBoxes.js'
+import { runSurtidoSessionCreation } from '../utils/surtidoWriteLock.js'
+import { SURTIDO_COUNT_QUERY } from '../utils/surtidoLimits.js'
+import { importedSessionExpression, importSessionFilterClauses, importSessionDateClause } from '../utils/surtidoImportFilters.js'
 import { getPublicTableColumns, upsertOrderTrackingSnapshot } from '../utils/orderTracking.js'
 import {
   INV_SCAN_STATUSES, tenantLockKey, dateKeyInTZ, isValidSectionCode,
@@ -18,7 +21,6 @@ import {
 } from '../utils/inventorySession.js'
 import { buildInventorySessionFilters } from '../utils/inventorySessionFilters.js'
 
-const SURTIDO_COUNT_QUERY = `SELECT COUNT(*) FROM pick_order_tracking WHERE tenant_id = $1 AND created_at >= date_trunc('month', now())`
 
 const router = Router()
 const DEFAULT_TZ = 'America/Mexico_City'
@@ -721,9 +723,9 @@ router.post('/scan-session',
   authenticateToken, loadFullUser,
   requirePermission('surtido.validacion', 'crear'),
   async (req, res) => {
-    try {
+    return runSurtidoSessionCreation(req, res, async (tQuery, reply) => {
       const { outbound_order_no, third_order_no, total_expected, expected_boxes, force, receiver_name, logistics_track_no, logistics_channel, outbound_delivery_at } = req.body
-      if (!outbound_order_no) return res.status(400).json({ success: false, error: 'outbound_order_no es requerido' })
+      if (!outbound_order_no) return reply(400, { success: false, error: 'outbound_order_no es requerido' })
 
       // An order must always map to exactly one pick_sessions record. Look up
       // ANY existing session for this order — not just an 'open' one. The old
@@ -733,10 +735,10 @@ router.post('/scan-session',
       // the count hit total_expected, or a box got reset afterward) fell
       // through to creating a brand new session — fragmenting the same
       // order's progress across two rows instead of resuming the real one.
-      const existing = await req.tQuery(
+      const existing = await tQuery(
         `SELECT s.*, u.nombre_completo as operator_nombre
          FROM pick_sessions s
-         LEFT JOIN usuarios u ON u.id = s.operator_id
+         LEFT JOIN usuarios u ON u.id = s.operator_id AND u.tenant_id = s.tenant_id
          WHERE s.tenant_id = $1 AND s.outbound_order_no = $2
          ORDER BY s.updated_at DESC
          LIMIT 1`,
@@ -748,7 +750,7 @@ router.post('/scan-session',
         const sameOperator = Number(s.operator_id) === Number(req.user.id)
 
         if (s.status === 'open' && !sameOperator && !force) {
-          return res.status(409).json({
+          return reply(409, {
             success: false,
             error: 'Esta orden ya está siendo validada',
             details: {
@@ -765,7 +767,7 @@ router.post('/scan-session',
         const genuinelyComplete = s.status !== 'open' &&
           Number(s.total_expected) > 0 && Number(s.total_scanned) >= Number(s.total_expected)
         if (genuinelyComplete) {
-          return res.json({ success: true, data: s, reused: true })
+          return reply(200, { success: true, data: s, reused: true })
         }
 
         // Reopen and reuse the single existing record — whether it's this operator
@@ -776,7 +778,7 @@ router.post('/scan-session',
           ? `Retomada por ${req.fullUser?.nombre_completo || req.user.email || 'otro operador'}`
           : null
         const nextNotes = takeoverNote ? (s.notes ? `${s.notes} | ${takeoverNote}` : takeoverNote) : s.notes
-        const updated = await req.tQuery(
+        const updated = await tQuery(
           `UPDATE pick_sessions
            SET operator_id = $1,
                status = 'open',
@@ -795,7 +797,7 @@ router.post('/scan-session',
            receiver_name || null, logistics_track_no || null, logistics_channel || null, outbound_delivery_at || null,
            JSON.stringify(normalizeExpectedBoxes(expected_boxes))]
         )
-        await upsertOrderTrackingSnapshot(req, req.tenantId, outbound_order_no, {
+        await upsertOrderTrackingSnapshot({ tQuery }, req.tenantId, outbound_order_no, {
           third_order_no,
           receiver_name,
           logistics_track_no,
@@ -803,11 +805,12 @@ router.post('/scan-session',
           outbound_delivery_at,
           outbound_box_count: total_expected,
         })
-        return res.json({ success: true, data: updated.rows[0], reused: true })
+        return reply(200, { success: true, data: updated.rows[0], reused: true })
       }
 
+      await tQuery('SAVEPOINT capture_surtido_session')
       try {
-        const result = await req.tQuery(
+        const result = await tQuery(
           `INSERT INTO pick_sessions
              (tenant_id, outbound_order_no, third_order_no, operator_id, status, total_expected, total_scanned,
               receiver_name, logistics_track_no, logistics_channel, outbound_delivery_at, expected_boxes)
@@ -817,7 +820,7 @@ router.post('/scan-session',
            receiver_name || null, logistics_track_no || null, logistics_channel || null, outbound_delivery_at || null,
            JSON.stringify(normalizeExpectedBoxes(expected_boxes))]
         )
-        await upsertOrderTrackingSnapshot(req, req.tenantId, outbound_order_no, {
+        await upsertOrderTrackingSnapshot({ tQuery }, req.tenantId, outbound_order_no, {
           third_order_no,
           receiver_name,
           logistics_track_no,
@@ -825,26 +828,29 @@ router.post('/scan-session',
           outbound_delivery_at,
           outbound_box_count: total_expected,
         })
-        return res.status(201).json({ success: true, data: result.rows[0] })
+        await tQuery('RELEASE SAVEPOINT capture_surtido_session')
+        return reply(201, { success: true, data: result.rows[0] })
       } catch (insertErr) {
         // Unique index race: another request created the open session first — reuse it.
         if (insertErr.code === '23505') {
-          const retry = await req.tQuery(
+          await tQuery('ROLLBACK TO SAVEPOINT capture_surtido_session')
+          await tQuery('RELEASE SAVEPOINT capture_surtido_session')
+          const retry = await tQuery(
             `SELECT s.*, u.nombre_completo as operator_nombre
              FROM pick_sessions s
-             LEFT JOIN usuarios u ON u.id = s.operator_id
+             LEFT JOIN usuarios u ON u.id = s.operator_id AND u.tenant_id = s.tenant_id
              WHERE s.tenant_id = $1 AND s.outbound_order_no = $2 AND s.status = 'open'
              LIMIT 1`,
             [req.tenantId, outbound_order_no]
           )
-          if (retry.rows.length > 0) return res.json({ success: true, data: retry.rows[0], reused: true })
+          if (retry.rows.length > 0) return reply(200, { success: true, data: retry.rows[0], reused: true })
         }
         throw insertErr
       }
-    } catch (err) {
+    }).catch((err) => {
       console.error('POST wmshub/scan-session error:', err.message)
       res.status(500).json({ success: false, error: 'Error creando sesión de escaneo' })
-    }
+    })
   }
 )
 
@@ -884,6 +890,8 @@ router.get('/scan-sessions',
       ]
       const params = [req.tenantId]
       let p = 2
+
+      conditions.push(...importSessionFilterClauses(req.query))
 
       if (status) {
         // Filter on the same effective status the frontend displays (see
@@ -925,13 +933,15 @@ router.get('/scan-sessions',
         : operator_id ? [parseInt(operator_id)] : []
       if (opIds.length === 1) { conditions.push(`s.operator_id = $${p++}`); params.push(opIds[0]) }
       else if (opIds.length > 1) { conditions.push(`s.operator_id = ANY($${p++})`); params.push(opIds) }
-      if (fecha_inicio) { conditions.push(`${instantDateInTZ('s.started_at', tz)} >= $${p++}`); params.push(fecha_inicio) }
-      if (fecha_fin) { conditions.push(`${instantDateInTZ('s.started_at', tz)} <= $${p++}`); params.push(fecha_fin) }
+      const dates = importSessionDateClause({ fecha_inicio, fecha_fin }, tz, p)
+      if (dates.clause) conditions.push(dates.clause)
+      params.push(...dates.params)
+      p += dates.params.length
       if (outbound_order_no) {
         const searchTerm = `%${outbound_order_no}%`
         const normalizedSearch = normalizeScanCode(outbound_order_no)
         const compactSearch = compactCanonicalCode(normalizedSearch || outbound_order_no)
-        const searchConditions = [`s.outbound_order_no ILIKE $${p++}`]
+        const searchConditions = [`s.outbound_order_no ILIKE $${p} OR s.import_reference ILIKE $${p++}`]
         params.push(searchTerm)
 
         if (normalizedSearch) {
@@ -975,7 +985,7 @@ router.get('/scan-sessions',
       const countStatsJoin = status ? `LEFT JOIN ${statsSubquery} ON stats.session_id = s.id` : ''
       const [sessionsRes, countRes] = await req.tTransaction((client) => Promise.all([
         client.query(
-          `SELECT s.*,
+          `SELECT s.*, ${importedSessionExpression} AS is_imported,
                   COALESCE(stats.total_scanned, 0) AS total_scanned,
                   COALESCE(rejected_stats.total_rejected, 0) AS total_rejected,
                   scan_times.first_scan_at,
@@ -1016,7 +1026,7 @@ router.get('/scan-sessions',
              WHERE tenant_id = $1
              GROUP BY session_id
            ) scan_times ON scan_times.session_id = s.id
-           LEFT JOIN usuarios u ON u.id = s.operator_id
+           LEFT JOIN usuarios u ON u.id = s.operator_id AND u.tenant_id = s.tenant_id
            WHERE ${where}
            ORDER BY ${sortCol} ${sortDir} NULLS LAST, s.id DESC
            LIMIT $${p} OFFSET $${p + 1}`,
@@ -2942,7 +2952,7 @@ router.get('/scan-operators',
       const rows = await req.tQuery(
         `SELECT DISTINCT s.operator_id as id, u.nombre_completo as nombre
          FROM pick_sessions s
-         LEFT JOIN usuarios u ON u.id = s.operator_id
+         LEFT JOIN usuarios u ON u.id = s.operator_id AND u.tenant_id = s.tenant_id
          WHERE s.tenant_id = $1 AND s.operator_id IS NOT NULL AND u.nombre_completo IS NOT NULL
          ORDER BY u.nombre_completo ASC`,
         [req.tenantId]

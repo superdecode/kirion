@@ -73,3 +73,13 @@ describe('commit stop conditions', () => {
     expect(JSON.stringify(res.body)).not.toContain('secreto')
   })
 })
+
+it('does not write the first folio if waiting for the tenant lock exhausts the budget', async () => {
+  let time = 0
+  const store = makeStore({ onLock: () => { time = 90_000 } })
+  const req = makeReq(store, { rows: [makeRow(1)] })
+  const res = makeRes()
+  await createCommitHandler({ clock: () => time })(req, res)
+  expect(res.body.data.created).toEqual([])
+  expect(res.body.data.rejected[0].errors).toEqual([notProcessed(1)])
+})

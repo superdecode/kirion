@@ -50,7 +50,8 @@ describe('importFolioFilterClauses', () => {
 
   it('searches the import reference with the next parameter number and caps the term', () => {
     const { clauses, params } = importFolioFilterClauses({ referencia: ` ${'x'.repeat(300)} ` }, 4)
-    expect(clauses).toEqual(["COALESCE(f.import_reference, '') ILIKE $4"])
+    expect(clauses).toHaveLength(1)
+    expect(clauses[0]).toContain("COALESCE(f.import_reference, '') ILIKE $4 OR f.folio_numero ILIKE $4")
     expect(params[0]).toBe(`%${'x'.repeat(255)}%`)
   })
 })
@@ -74,8 +75,8 @@ describe('GET /api/despacho/folios', () => {
 
   it('referencia searches import_reference with a bound parameter after the date filters', async () => {
     const { calls } = await list({ referencia: 'Lote', fecha_inicio: '2026-12-01', q: 'abc' })
-    expect(calls[0].params).toEqual(['t1', '2026-12-01', '%abc%', '%Lote%'])
-    expect(calls[0].sql).toContain("COALESCE(f.import_reference, '') ILIKE $4")
+    expect(calls[0].params).toEqual(['t1', '2026-12-01', '%abc%', '%Lote%', '%LOTE%'])
+    expect(calls[0].sql).toContain("COALESCE(f.import_reference, '') ILIKE $4 OR f.folio_numero ILIKE $4")
   })
 })
 
@@ -134,4 +135,20 @@ describe('server mounting', () => {
     expect(importLine).toBeLessThan(foliosLine)
     expect(server).toMatch(/\/api\/despacho\/folios\/import', tenantContext, tenantDB, moduleGuard\('despacho'\), despachoImportRoutes/)
   })
+})
+
+it('searches by order and compact box code before limiting imported results', () => {
+  const { clauses, params } = importFolioFilterClauses({ imported: 1, referencia: '12345678/1' }, 2)
+  expect(clauses[1]).toContain('fo_search.tenant_id = f.tenant_id')
+  expect(clauses[1]).toContain('sc_search.tenant_id = f.tenant_id')
+  expect(clauses[1]).toContain("REGEXP_REPLACE(UPPER(sc_search.codigo_caja), '[^A-Z0-9]', '', 'g') LIKE $3")
+  expect(params).toEqual(['%12345678/1%', '%123456781%'])
+})
+
+it('gives an older cancellation priority over a newer conflicting folio for the same order', async () => {
+  const { findOrderConflicts } = await import('../modules/despacho/utils/folioOrders.js')
+  const run = vi.fn(async () => ({ rows: [] }))
+  await findOrderConflicts(run, 't1', ['ORD123'])
+  expect(run.mock.calls[0][0]).toMatch(/ORDER BY fo.outbound_order_no, \(fo.estado = 'devolucion'\) DESC, fo.created_at DESC/)
+  expect(run.mock.calls[0][0]).toContain('f.tenant_id = fo.tenant_id')
 })

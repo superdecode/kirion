@@ -61,3 +61,16 @@ export function matchExpectedBox(expectedBoxes, scannedCode) {
   }
   return matches[0]
 }
+
+// Para archivos grandes, indexa una vez el mismo snapshot que consulta la captura.
+export function indexExpectedBoxes(expectedBoxes) {
+  const byCode = new Map()
+  for (const box of expectedBoxes) {
+    for (const code of box.codes) {
+      const existing = byCode.get(code)
+      if (!existing) byCode.set(code, box)
+      else if (existing.canonical !== box.canonical) byCode.set(code, { ambiguous: true })
+    }
+  }
+  return byCode
+}

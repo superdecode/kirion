@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { buildDespachoImportPlan } from '../modules/despacho/utils/despachoImportPlan.js'
+import { parseSalida } from '../modules/despacho/utils/despachoImportRows.js'
 
 const TZ = 'America/Mexico_City'
 
@@ -76,8 +77,25 @@ describe('grouping and record', () => {
       makeRow(1, { referencia: 'A' }), makeRow(2, { referencia: 'B', fecha_salida: '2026-12-01 18:30', orden_salida: 'O2' }),
     ]).groups
     expect(date.record.fechaSalida).toBe('2026-12-01T00:00:00.000Z')
-    expect(time.record.fechaSalida).toBe('2026-12-02T00:30:00.000Z')
+    // H1: a time part never moves the day: the capture writes the bare date at 00:00 UTC.
+    expect(time.record.fechaSalida).toBe('2026-12-01T00:00:00.000Z')
   })
+
+  it.each(['Asia/Shanghai', 'America/Mexico_City', 'UTC'])(
+    'fecha_salida "2026-12-01 00:00" (Excel date serial) stores 2026-12-01T00:00Z in %s', (tz) => {
+      expect(parseSalida('2026-12-01 00:00', tz)?.toISOString()).toBe('2026-12-01T00:00:00.000Z')
+      expect(parseSalida('2026-12-01 23:59', tz)?.toISOString()).toBe('2026-12-01T00:00:00.000Z')
+      expect(parseSalida('2026-12-01', tz)?.toISOString()).toBe('2026-12-01T00:00:00.000Z')
+      const [group] = plan([makeRow(1, { fecha_salida: '2026-12-01 00:00' })], { tz }).groups
+      expect(group.record.fechaSalida).toBe('2026-12-01T00:00:00.000Z')
+    }
+  )
+
+  it.each(['2026-02-30 00:00', '2026-13-01 10:00', '2026-12-01 25:00', '01/12/2026', '2026-12-01T00:00', ''])(
+    'rejects the invalid fecha_salida %j', (value) => {
+      expect(parseSalida(value, TZ)).toBeNull()
+    }
+  )
 
   it('por_destino keeps destino, bucket rows without order under orderNo null and does not require orden_salida', () => {
     const [group] = plan([
@@ -281,6 +299,57 @@ describe('orders', () => {
   })
 })
 
+describe('M6: por_destino is not stricter than the capture', () => {
+  const dest = (n, overrides = {}) => makeRow(n, { tipo: 'por_destino', destino: 'Norte', ...overrides })
+
+  it('allows an order that is already in another non-cancelled folio', () => {
+    const result = plan([dest(1, { referencia: 'A', orden_salida: 'USED' })], { orderConflicts: new Map([['USED', 'folio']]) })
+    expect(result.groups[0].valid).toBe(true)
+  })
+
+  it('allows splitting one order across two por_destino folios of the same file', () => {
+    const result = plan([
+      dest(1, { referencia: 'A', orden_salida: 'O1' }),
+      dest(2, { referencia: 'B', orden_salida: 'O1', codigo_caja: '22222222/1' }),
+    ])
+    expect(errorsOf(result)).toEqual([])
+    expect(result.summary.records).toBe(2)
+  })
+
+  it('allows a por_destino folio after a por_orden folio of the same file uses the order', () => {
+    const result = plan([
+      makeRow(1, { referencia: 'A', orden_salida: 'O1' }),
+      dest(2, { referencia: 'B', orden_salida: 'O1', codigo_caja: '22222222/1' }),
+    ])
+    expect(errorsOf(result)).toEqual([])
+  })
+
+  it('still rejects a por_orden folio when an earlier por_destino folio of the file uses the order', () => {
+    const result = plan([
+      dest(1, { referencia: 'A', orden_salida: 'O1' }),
+      makeRow(2, { referencia: 'B', orden_salida: 'O1', codigo_caja: '22222222/1' }),
+    ])
+    expect(errorsOf(result)).toEqual([{ row: 2, field: 'orden_salida', code: 'ORDER_IN_ACTIVE_FOLIO' }])
+  })
+
+  it('still rejects a cancelled order in por_destino', () => {
+    const result = plan([dest(1, { referencia: 'A', orden_salida: 'CAN' })], { orderConflicts: new Map([['CAN', 'cancelled']]) })
+    expect(errorsOf(result)).toEqual([{ row: 1, field: 'orden_salida', code: 'ORDER_CANCELLED' }])
+  })
+
+  it('keeps the box-level rules: same box validated for that order in another folio', () => {
+    const existing = new Map([['12345671/1', [{ validatedAt: '2026-11-20T16:00:00Z', orderNo: 'O1' }]]])
+    const result = plan([dest(1, { referencia: 'A', orden_salida: 'O1' })], { existingScans: existing })
+    expect(errorsOf(result)).toEqual([{ row: 1, field: 'codigo_caja', code: 'DUPLICATE_ORDER_BOX' }])
+  })
+
+  it('keeps the box-level rules: same box the same day in another folio', () => {
+    const existing = new Map([['12345671/1', [{ validatedAt: '2026-12-01T16:00:00Z', orderNo: null }]]])
+    const result = plan([dest(1, { referencia: 'A', orden_salida: '' })], { existingScans: existing })
+    expect(errorsOf(result)).toEqual([{ row: 1, field: 'codigo_caja', code: 'DUPLICATE_CROSS_FOLIO' }])
+  })
+})
+
 describe('plan limit', () => {
   const folios = (count) => Array.from({ length: count }, (_, i) => makeRow(i + 1, { referencia: `F${i}`, orden_salida: `O${i}` }))
 
@@ -310,4 +379,8 @@ describe('immutability', () => {
     const rows = Object.freeze([makeRow(1), makeRow(2, { orden_salida: 'O2' })])
     expect(() => buildDespachoImportPlan(rows, makeCtx())).not.toThrow()
   })
+})
+
+it('does not apply daylight-saving gaps to a date-only field with a valid clock', () => {
+  expect(parseSalida('2026-03-08 02:30', 'America/New_York')?.toISOString()).toBe('2026-03-08T00:00:00.000Z')
 })

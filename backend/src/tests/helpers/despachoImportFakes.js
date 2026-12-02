@@ -93,8 +93,8 @@ function insertFolio(store, pending, params) {
 }
 
 function insertOrders(pending, params) {
-  const rows = unpack(params, 3, 2).map(([orderNo, notas], i) => ({
-    id: `order-${pending.orders.length + i + 1}`, orderNo, notas, folioNumero: pending.folios.at(-1)?.numero,
+  const rows = unpack(params, 3, 3).map(([orderNo, notas, expected], i) => ({
+    id: `order-${pending.orders.length + i + 1}`, orderNo, notas, expected, folioNumero: pending.folios.at(-1)?.numero,
   }))
   pending.orders.push(...rows)
   return { rows: rows.map((o) => ({ id: o.id, outbound_order_no: o.orderNo })) }

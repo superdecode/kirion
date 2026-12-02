@@ -65,7 +65,7 @@ describe('insertFolioWithNumero', () => {
     expect(row).toEqual({ id: 'f1', folio_numero: 'DSP-20261201-21' })
     expect(countOf(state, 'SAVEPOINT')).toBe(3)
     expect(countOf(state, 'ROLLBACK TO SAVEPOINT')).toBe(2)
-    expect(countOf(state, 'RELEASE')).toBe(1)
+    expect(countOf(state, 'RELEASE')).toBe(3)
   })
 
   it('rethrows the unique violation after 5 attempts', async () => {

@@ -1,3 +1,4 @@
+import { lockSurtidoWrites } from '../utils/surtidoWriteLock.js'
 import {
   normalizeExpectedBoxes, matchExpectedBox,
   normalizeOptionalText, parsePositiveInt,
@@ -190,6 +191,7 @@ export async function getOrdersValidationState(req, obcs) {
 export async function commitBatch(req, body) {
   return req.tTransaction(async (client) => {
     const tenantId = req.tenantId
+    await lockSurtidoWrites(client, tenantId)
     const operatorId = req.fullUser?.id || req.user?.id || null
     const updatedBy = req.user?.email || String(operatorId)
 
