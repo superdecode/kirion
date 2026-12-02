@@ -4,6 +4,11 @@ import { authenticateToken, loadFullUser, auditLog } from '../../../shared/middl
 import { requireAnyPermission, requirePermission } from '../../../shared/middleware/permissions.js'
 import { instantDateInTZ } from '../../../shared/utils/dateUtils.js'
 import { checkModuleLimit } from '../../middleware/usageGuard.js'
+import { nextFolioNumero } from '../utils/folioNumero.js'
+import {
+  findOrderConflicts, ORDER_PROGRESS_BY_ID_SQL, UNASSIGNED_ORDER_NO, DESPACHO_LIMIT_FIELD, DESPACHO_MONTH_COUNT_SQL,
+} from '../utils/folioOrders.js'
+import { importFolioFilterClauses } from '../utils/folioImportFilters.js'
 
 const router = Router()
 
@@ -14,7 +19,7 @@ const router = Router()
 // dispatch_folio_orders row to attach to, these scans have no folio_order_id
 // and getFolioDetail drops them — they'd show up live during scanning but
 // vanish from the folio detail/print once the folio is confirmed.
-const UNASSIGNED_ORDER_NO = 'SIN-ORDEN'
+// (UNASSIGNED_ORDER_NO is shared with the importer: ../utils/folioOrders.js)
 
 const requireDespachoValidar = (action) => requireAnyPermission([
   { modulePath: 'despacho.validar', action },
@@ -24,16 +29,7 @@ const requireDespachoValidar = (action) => requireAnyPermission([
 
 async function generateFolioNumero(req) {
   const tz = req.fullUser?.zona_horaria || 'America/Mexico_City'
-  const dateStr = new Intl.DateTimeFormat('en-CA', { timeZone: tz })
-    .format(new Date())
-    .replace(/-/g, '')
-  const countRes = await req.tQuery(
-    `SELECT COUNT(*) FROM dispatch_folios
-     WHERE tenant_id = $1 AND folio_numero LIKE $2`,
-    [req.tenantId, `DSP-${dateStr}-%`]
-  )
-  const seq = String(parseInt(countRes.rows[0].count) + 1).padStart(2, '0')
-  return `DSP-${dateStr}-${seq}`
+  return nextFolioNumero(req.tQuery, { tenantId: req.tenantId, tz })
 }
 
 async function syncOrderProgressByOrderNo(req, folioId, orderNo) {
@@ -59,68 +55,10 @@ async function syncOrderProgressByOrderNo(req, folioId, orderNo) {
 
 async function syncOrderProgressById(req, folioOrderId) {
   if (!folioOrderId) return
-  await req.tQuery(
-    `WITH target AS (
-       SELECT id, folio_id, outbound_order_no
-       FROM dispatch_folio_orders
-       WHERE id = $1 AND tenant_id = $2
-     ),
-     counts AS (
-       SELECT COUNT(*)::int AS scanned
-       FROM dispatch_order_scans s
-       JOIN target t ON true
-       WHERE s.tenant_id = $2
-         AND NOT s.es_sku
-         AND (
-           s.folio_order_id = t.id
-           OR (
-             s.folio_id = t.folio_id
-             AND s.matched_order_no = t.outbound_order_no
-           )
-         )
-     )
-     UPDATE dispatch_folio_orders o
-     SET bultos = counts.scanned,
-         estado = CASE
-           WHEN o.estado IN ('entregado', 'devolucion') THEN o.estado
-           WHEN COALESCE(o.bultos_esperados, 0) > 0 AND counts.scanned >= o.bultos_esperados THEN 'cargado'
-           ELSE 'pendiente'
-         END
-     FROM counts
-     WHERE o.id = $1 AND o.tenant_id = $2`,
-    [folioOrderId, req.tenantId]
-  )
+  await req.tQuery(ORDER_PROGRESS_BY_ID_SQL, [folioOrderId, req.tenantId])
 }
 
-// Orders that are cancelled (estado 'devolucion', regardless of folio_id) or that
-// belong to another non-cancelled folio (active or cerrado/confirmado) must not be
-// allowed into a different folio. excludeFolioId lets a folio re-check its own orders
-// without flagging itself.
-async function findOrderConflicts(queryFn, tenantId, orderNos, excludeFolioId = null) {
-  if (!orderNos || orderNos.length === 0) return []
-  const res = await queryFn(
-    `SELECT DISTINCT ON (fo.outbound_order_no)
-            fo.outbound_order_no,
-            CASE WHEN fo.estado = 'devolucion' THEN 'cancelled' ELSE 'folio' END AS reason,
-            f.folio_numero
-     FROM dispatch_folio_orders fo
-     LEFT JOIN dispatch_folios f ON f.id = fo.folio_id
-     WHERE fo.tenant_id = $1
-       AND fo.outbound_order_no = ANY($2::text[])
-       AND (
-         fo.estado = 'devolucion'
-         OR (
-           fo.folio_id IS NOT NULL
-           AND ($3::uuid IS NULL OR fo.folio_id != $3)
-           AND f.estado NOT IN ('cancelado')
-           AND f.deleted_at IS NULL
-         )
-       )
-     ORDER BY fo.outbound_order_no, fo.created_at DESC`,
-    [tenantId, orderNos, excludeFolioId]
-  )
-  return res.rows
-}
+// findOrderConflicts (cancelled or already-in-another-folio orders) lives in ../utils/folioOrders.js
 
 function conflictErrorMessage(conflicts) {
   const cancelled = conflicts.filter(c => c.reason === 'cancelled').map(c => c.outbound_order_no)
@@ -222,13 +160,22 @@ router.get('/',
       }
       // Unfiltered listing is polled by every open tab: bound it to recent folios
       // (plus any still-open one) so it does not scan the whole history each time.
-      if (!fecha_inicio && !fecha_fin && !q.trim()) {
+      const imported = importFolioFilterClauses(req.query, params.length + (q.trim() ? 2 : 1))
+      if (!fecha_inicio && !fecha_fin && !q.trim() && imported.clauses.length === 0) {
         where.push(`(f.created_at >= now() - interval '30 days' OR f.estado IN ('borrador','en_proceso'))`)
+        // Imported folios get created_at = now(): leave the closed ones out of this default
+        // window so a big import cannot push older open folios past the cap. They stay
+        // reachable with imported=1 or referencia.
+        where.push(`(f.import_batch_id IS NULL OR f.estado IN ('borrador','en_proceso'))`)
       }
       if (q.trim()) {
         params.push(`%${q.trim()}%`)
         where.push(`(f.folio_numero ILIKE $${params.length} OR c.nombre ILIKE $${params.length} OR u.placa ILIKE $${params.length})`)
       }
+      // Imported folios: created_at is the import moment, so the 30 day window above
+      // would hide them later; imported=1 / referencia lift it (LIMIT 500 still applies).
+      where.push(...imported.clauses)
+      params.push(...imported.params)
 
       const result = await req.tQuery(
         `SELECT f.*,
@@ -251,7 +198,7 @@ router.get('/',
          LEFT JOIN dispatch_folio_orders fo ON fo.folio_id = f.id
          WHERE ${where.join(' AND ')}
          GROUP BY f.id, c.nombre, u.placa, u.tipo, us.nombre_completo
-         ORDER BY f.created_at DESC
+         ORDER BY (f.estado IN ('borrador','en_proceso')) DESC, f.created_at DESC
          LIMIT 500`,
         params
       )
@@ -434,8 +381,8 @@ router.post('/',
     try {
       const limitCheck = await checkModuleLimit(
         req.tenantId,
-        'despacho_limit',
-        `SELECT COUNT(*) AS count FROM dispatch_folios WHERE tenant_id = $1 AND deleted_at IS NULL AND created_at >= date_trunc('month', now())`
+        DESPACHO_LIMIT_FIELD,
+        DESPACHO_MONTH_COUNT_SQL
       )
       if (limitCheck.limited) {
         return res.status(402).json({

@@ -182,3 +182,14 @@ export const setOrderScanSku = serverOnly((id, orderId, scanId, body) =>
 
 export const bulkAddOrders = serverOnly((id, orders) =>
   api.post(`/despacho/folios/${id}/orders/bulk`, { orders }).then(r => r.data))
+
+// Import of folios captured outside the system. A 5000-row file needs far more
+// than the default timeout.
+const IMPORT_TIMEOUT_MS = 120000
+
+const postImport = (step, payload) =>
+  api.post(`/despacho/folios/import/${step}`, payload, { timeout: IMPORT_TIMEOUT_MS }).then(r => r.data.data)
+
+export const previewDespachoImport = (payload) => postImport('preview', payload)
+
+export const commitDespachoImport = (payload) => postImport('commit', payload)

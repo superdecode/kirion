@@ -1,8 +1,8 @@
 import { Router } from 'express'
 import { authenticateToken, loadFullUser, auditLog } from '../../../shared/middleware/auth.js'
 import { requirePermission } from '../../../shared/middleware/permissions.js'
-import { format } from 'date-fns'
 import { getNivelCriticoCodigo, getNivelMeta } from '../utils/niveles.js'
+import { nextAnormalidadFolio } from '../utils/folio.js'
 
 const router = Router()
 
@@ -29,15 +29,7 @@ async function buildFechaLimite(req, fechaOcurrencia, nivel) {
 
 // ── Folio generator ──────────────────────────────────────────────────────────
 async function generateFolio(req) {
-  const today = format(new Date(), 'yyyyMMdd')
-  const res = await req.tQuery(
-    `SELECT COUNT(*) AS cnt FROM anormalidades
-     WHERE tenant_id = $1
-       AND to_char(created_at AT TIME ZONE 'America/Mexico_City', 'YYYYMMDD') = $2`,
-    [req.tenantId, today]
-  )
-  const seq = parseInt(res.rows[0].cnt, 10) + 1
-  return `INC-${today}-${String(seq).padStart(4, '0')}`
+  return nextAnormalidadFolio(req.tQuery, req.tenantId)
 }
 
 // ── GET /api/anormalidades — lista paginada ──────────────────────────────────

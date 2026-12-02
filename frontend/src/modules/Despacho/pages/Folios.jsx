@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useMemo, useEffect, useRef } from 'react'
 import { useFilterAutoCollapse } from '../../../core/hooks/useFilterAutoCollapse'
 import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -23,6 +23,11 @@ import { useModuleUsage } from '../../../core/hooks/useModuleUsage'
 import { fmtDate, fmtTimeShort, getToday, subtractDays } from '../../../core/utils/dateFormat'
 import { getFolios, getConductores, getUnidades, deleteFolio, cancelarFolio } from '../services/despachoService'
 import { ConductoresModal, UnidadesModal, FolioFormModal } from '../components/CatalogsModals'
+import ImportRecordsButton from '../../../core/import/ImportRecordsButton'
+import ImportedFilterToggle from '../../../core/import/ImportedFilterToggle'
+import ImportedMark from '../../../core/import/ImportedMark'
+import { despachoImportDefinition } from '../import/despachoImportDefinition'
+import { rangeForImported } from '../import/importedFilters'
 
 const ESTADO_META = {
   borrador:   { labelKey: 'desp.folio.estado.borrador',   cls: 'bg-warm-100 text-warm-600',       icon: Clock },
@@ -67,6 +72,8 @@ export default function Folios() {
     return lvl === 'actualizar' || lvl === 'eliminar'
   })
   const canDeleteFolios = useAuthStore(s => s.canDelete('despacho.folios'))
+  // Imports cannot be undone, so they need the same level as deleting a folio.
+  const canImport = useAuthStore(s => s.hasPermission('despacho.folios', 'eliminar'))
   const { data: moduleUsage } = useModuleUsage()
 
   const [filtersExpanded, setFiltersExpanded] = useFilterAutoCollapse()
@@ -87,10 +94,12 @@ export default function Folios() {
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [cancelTarget, setCancelTarget] = useState(null)
   const [selected, setSelected] = useState(new Set())
+  const [importedOnly, setImportedOnly] = useState(false)
+  const rangeBeforeImportedRef = useRef(null)
 
   const { data: foliosData, isLoading, isError, refetch } = useQuery({
-    queryKey: ['despacho-folios'],
-    queryFn: () => getFolios({}),
+    queryKey: ['despacho-folios', importedOnly],
+    queryFn: () => getFolios(importedOnly ? { imported: 1 } : {}),
     refetchInterval: 60_000,
     retry: 1,
   })
@@ -148,7 +157,7 @@ export default function Folios() {
         if (!f.conductor_id || !conductorFilter.includes(String(f.conductor_id))) return false
       }
       if (search) {
-        const haystack = [f.folio_numero, f.conductor_nombre, f.unidad_placa, ...(f.outbound_order_nos || []), ...(f.box_codes || [])]
+        const haystack = [f.folio_numero, f.import_reference, f.conductor_nombre, f.unidad_placa, ...(f.outbound_order_nos || []), ...(f.box_codes || [])]
           .filter(Boolean).join(' ').toLowerCase()
         if (!haystack.includes(search)) {
           // Box codes can be scanned/stored with either separator ("64942255/156" vs
@@ -199,7 +208,17 @@ export default function Folios() {
     }
   }
 
+  function toggleImported(next) {
+    const result = rangeForImported(next, { dateFrom, dateTo }, rangeBeforeImportedRef.current)
+    rangeBeforeImportedRef.current = result.previous
+    setImportedOnly(next)
+    setDateFrom(result.state.dateFrom)
+    setDateTo(result.state.dateTo)
+  }
+
   function clearFilters() {
+    rangeBeforeImportedRef.current = null
+    setImportedOnly(false)
     setSearchInput('')
     setQ('')
     setDateFrom('')
@@ -300,7 +319,7 @@ export default function Folios() {
     doCancelFolio(cancelTarget.id)
   }
 
-  const hasFilters = q || dateFrom || dateTo ||
+  const hasFilters = q || dateFrom || dateTo || importedOnly ||
     estadoFilter.length > 0 || unidadFilter.length > 0 || conductorFilter.length > 0
 
   const DATE_PRESETS = [
@@ -333,6 +352,12 @@ export default function Folios() {
         subtitle={t('desp.folios.subtitle')}
         actions={
           <div className="flex items-center gap-2">
+            {canImport && (
+              <ImportRecordsButton
+                definition={despachoImportDefinition}
+                onImported={() => qc.invalidateQueries({ queryKey: ['despacho-folios'] })}
+              />
+            )}
             {canManageCatalogs && (
               <div className="hidden sm:flex items-center gap-1.5">
                 <button onClick={() => setShowConductores(true)} className="btn-ghost text-xs flex items-center gap-1.5">
@@ -422,6 +447,7 @@ export default function Folios() {
                 </button>
               )}
             </div>
+            <ImportedFilterToggle active={importedOnly} onToggle={toggleImported} />
             {hasFilters && (
               <button onClick={clearFilters}
                 className="inline-flex items-center gap-1 h-10 px-3 text-xs text-primary-600 hover:text-primary-700 font-semibold transition-colors">
@@ -535,6 +561,7 @@ export default function Folios() {
                       </td>
                       <td className="table-cell whitespace-nowrap">
                         <span className="font-mono font-semibold text-primary-700 text-xs">{folio.folio_numero}</span>
+                        <ImportedMark record={folio} />
                       </td>
                       <td className="table-cell">
                         <div className="flex flex-col leading-tight">
