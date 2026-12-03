@@ -24,7 +24,7 @@ Pruebas: backend `cd backend && npx vitest run --exclude '**/multiTenantIsolatio
 
 Fuera de alcance: publicar/merge/push, migraciones, importacion offline, edicion de ordenes, revisar el chino con un hablante, otros importadores.
 
-## Paso 1: Plan puro del importador (backend, pruebas primero)   [pendiente]
+## Paso 1: Plan puro del importador (backend, pruebas primero)   [en curso]
 Objetivo: `buildRecepcionImportPlan(rows, ctx)` valida y agrupa filas sin tocar la base, y `loadRecepcionImportLookups` reune lo que necesita (operadores activos, ordenes existentes citadas, codigos del dia ya registrados, uso del plan).
 Cubre: R1, R2, R3, R4
 Archivos permitidos: `backend/src/modules/recepcion/utils/recepcionImportPlan.js`, `recepcionImportData.js`, `recepcionImportRows.js` (nuevos, solo si hacen falta), `backend/src/tests/recepcionImportPlan.test.js` (nuevo)
