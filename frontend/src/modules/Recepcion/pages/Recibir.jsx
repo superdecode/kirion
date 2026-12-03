@@ -24,6 +24,11 @@ import { fmtDate } from '../../../core/utils/dateFormat'
 import ImportarOrdenModal from '../components/ImportarOrdenModal'
 import ListaRecepcionSelectorModal from '../components/ListaRecepcionSelectorModal'
 import { useRecepcionValidationLauncher } from '../hooks/useRecepcionValidationLauncher'
+import ImportRecordsButton from '../../../core/import/ImportRecordsButton'
+import ImportedFilterToggle from '../../../core/import/ImportedFilterToggle'
+import ImportedMark from '../../../core/import/ImportedMark'
+import { recepcionImportDefinition } from '../import/recepcionImportDefinition'
+import { buildOrderListParams, rangeForImported } from '../import/orderListFilters'
 
 const MemoRecepcionMobileHub = memo(RecepcionMobileHub)
 
@@ -195,6 +200,7 @@ const DesktopOrdersPanel = memo(function DesktopOrdersPanel({
                     </td>
                     <td className="group px-3 py-2.5 font-mono font-semibold text-primary-700 text-xs">
                       <CopyCell value={order.folio} />
+                      <ImportedMark record={order} />
                     </td>
                     <td className="px-3 py-2.5 text-xs text-warm-500">{fmtDate(order.created_at)}</td>
                     <td className="px-3 py-2.5 text-xs text-warm-700 font-medium max-w-[140px] truncate">{order.cliente || '—'}</td>
@@ -272,6 +278,8 @@ export default function Recibir() {
   const [qFilter, setQFilter] = useState('')
   const [fechaDesde, setFechaDesde] = useState('')
   const [fechaHasta, setFechaHasta] = useState('')
+  const [importedOnly, setImportedOnly] = useState(false)
+  const rangeBeforeImportedRef = useRef(null)
   const [estados, setEstados] = useState([])
   const [clienteFilter, setClienteFilter] = useState([])
   const [page, setPage] = useState(1)
@@ -286,15 +294,16 @@ export default function Recibir() {
   const [editingTipoId, setEditingTipoId] = useState(null)
   const [editingTipoNombre, setEditingTipoNombre] = useState('')
 
-  const params = useMemo(() => ({
-    q: qFilter || undefined,
-    estado: estados.length === 1 ? estados[0] : undefined,
-    clientes: clienteFilter.length ? clienteFilter.join(',') : undefined,
-    fecha_desde: fechaDesde || undefined,
-    fecha_hasta: fechaHasta || undefined,
+  const params = useMemo(() => buildOrderListParams({
+    q: qFilter,
+    estados,
+    clientes: clienteFilter,
+    fechaDesde,
+    fechaHasta,
     page,
-    limit: pageSize,
-  }), [qFilter, estados, clienteFilter, fechaDesde, fechaHasta, page, pageSize])
+    pageSize,
+    importedOnly,
+  }), [qFilter, estados, clienteFilter, fechaDesde, fechaHasta, page, pageSize, importedOnly])
 
   const canQueryRecepcion = isAuthenticated
 
@@ -399,6 +408,7 @@ export default function Recibir() {
   ], [t])
 
   const canCreate = hasPermission('recepcion.recibir', 'crear')
+  const canImport = hasPermission('recepcion.recibir', 'eliminar')
   const canUpdateDelete = hasPermission('recepcion.recibir', 'actualizar')
   const canForceDelete = getPermissionLevel('recepcion.recibir') === 'eliminar'
   const canValidate = hasPermission('recepcion.recibir', 'actualizar')
@@ -406,7 +416,7 @@ export default function Recibir() {
   const hasActiveFilters =
     Boolean(q.trim()) || Boolean(qFilter.trim()) ||
     estados.length > 0 || clienteFilter.length > 0 ||
-    Boolean(fechaDesde) || Boolean(fechaHasta)
+    Boolean(fechaDesde) || Boolean(fechaHasta) || importedOnly
 
   const canDeleteOrder = useCallback((order) =>
     canForceDelete || Number(order.validation_records || 0) === 0
@@ -426,7 +436,19 @@ export default function Recibir() {
       setPage(1)
     }, 400)
   }, [])
+  function toggleImported(next) {
+    const { range, previous } = rangeForImported(next, { fechaDesde, fechaHasta }, rangeBeforeImportedRef.current)
+    rangeBeforeImportedRef.current = previous
+    setImportedOnly(next)
+    setFechaDesde(range.fechaDesde)
+    setFechaHasta(range.fechaHasta)
+    setPage(1)
+    setSelected(new Set())
+  }
   const handleClear = useCallback(() => {
+    clearTimeout(searchDebounceRef.current)
+    rangeBeforeImportedRef.current = null
+    setImportedOnly(false)
     setQ(''); setQFilter(''); setEstados([]); setClienteFilter([])
     setFechaDesde(''); setFechaHasta(''); setPage(1); setSelected(new Set())
   }, [])
@@ -464,6 +486,16 @@ export default function Recibir() {
         quickSearch={<RecepcionQuickSearch />}
         actions={
           <div className="flex items-center gap-1.5">
+            {canImport && (
+              <ImportRecordsButton
+                definition={recepcionImportDefinition}
+                onImported={() => {
+                  qc.invalidateQueries({ queryKey: ['recepcion-orders'] })
+                  qc.invalidateQueries({ queryKey: ['recepcion-orders-active'] })
+                  qc.invalidateQueries({ queryKey: ['recepcion-clientes'] })
+                }}
+              />
+            )}
             {canCreate && (
               <button
                 onClick={() => setShowImport(true)}
@@ -549,6 +581,7 @@ export default function Recibir() {
                 </button>
               )}
             </div>
+            <ImportedFilterToggle active={importedOnly} onToggle={toggleImported} />
             {hasActiveFilters && (
               <button onClick={handleClear} className="inline-flex items-center gap-1 h-10 px-3 text-xs text-primary-600 hover:text-primary-700 font-semibold transition-colors">
                 <X className="w-3 h-3" /> {t('common.clear')}
