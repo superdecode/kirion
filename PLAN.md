@@ -44,7 +44,7 @@ Aceptacion: grupo nuevo crea orden + lineas validadas + eventos con marcas de lo
 Comprobar con: `cd backend && npx vitest run --exclude '**/multiTenantIsolation.test.js'`
 Commit: 86b67aba
 
-## Paso 3: Archivo de indices opcionales   [en curso]
+## Paso 3: Archivo de indices opcionales   [hecho]
 Objetivo: `127_import_recepcion_indexes.sql` con indices parciales sobre las columnas de lote, solo archivo con el procedimiento CONCURRENTLY documentado.
 Cubre: R5
 Archivos permitidos: `backend/migrations/127_import_recepcion_indexes.sql` (nuevo), `backend/src/tests/recepcionImportIndexesMigration.test.js` (nuevo)
@@ -52,9 +52,9 @@ Contexto: `121_import_dropscan_indexes.sql`, `125_import_despacho_indexes.sql`, 
 No hacer: aplicar nada, tocar `README.md` de migraciones salvo que las anteriores lo hagan.
 Aceptacion: mismo formato y prueba de contenido que la 126; el codigo no depende de los indices.
 Comprobar con: `cd backend && npx vitest run src/tests/recepcionImportIndexesMigration.test.js`
-Commit:
+Commit: 4468868b
 
-## Paso 4: Definicion, servicios y textos (frontend)   [pendiente]
+## Paso 4: Definicion, servicios y textos (frontend)   [en curso]
 Objetivo: definicion del importador de Recepcion para `core/import`, servicios preview/commit (timeout 120000), bloqueo por capturas pendientes y textos `import.recepcion.*` en es y zh.
 Cubre: R1, R4, R7
 Archivos permitidos: `frontend/src/modules/Recepcion/import/*` (nuevos, con pruebas), `frontend/src/modules/Recepcion/services/recepcionService.js` (solo agregar funciones), `frontend/src/core/stores/locales/es.js`, `zh.js` y una prueba de i18n nueva junto a `despachoImportI18n.test.js`, y la extension generica de `hasPendingSync` solo si hace falta
