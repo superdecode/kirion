@@ -37,3 +37,9 @@ export const getNovedadTipos = () => api.get('/recepcion/novedad-tipos').then(r 
 export const createNovedadTipo = (payload) => api.post('/recepcion/novedad-tipos', payload).then(r => r.data)
 export const updateNovedadTipo = (id, payload) => api.put(`/recepcion/novedad-tipos/${id}`, payload).then(r => r.data)
 export const deleteNovedadTipo = (id) => api.delete(`/recepcion/novedad-tipos/${id}`).then(r => r.data)
+
+const sendRecepcionImport = (action, payload) =>
+  api.post(`/recepcion/orders/import/${action}`, payload, { timeout: 120000 }).then(r => r.data.data)
+
+export const previewRecepcionImport = (payload) => sendRecepcionImport('preview', payload)
+export const commitRecepcionImport = (payload) => sendRecepcionImport('commit', payload)
