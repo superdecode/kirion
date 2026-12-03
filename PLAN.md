@@ -34,7 +34,7 @@ Aceptacion: pruebas escritas primero (fallan), luego en verde: cabeceras/obligat
 Comprobar con: `cd backend && npx vitest run src/tests/recepcionImportPlan.test.js`
 Commit: c847afe9
 
-## Paso 2: Escritura, rutas, montaje y listado (backend)   [en curso]
+## Paso 2: Escritura, rutas, montaje y listado (backend)   [hecho]
 Objetivo: `POST /api/recepcion/orders/import/preview` y `/commit` funcionando con base falsa; las ordenes importadas se ven en el listado con marca y filtro.
 Cubre: R2, R3, R4, R5, R6, R8
 Archivos permitidos: `backend/src/modules/recepcion/utils/recepcionImportPlan.js` y `backend/src/tests/recepcionImportPlan.test.js` (y `backend/src/modules/recepcion/utils/recepcionImportData.js` (SOLO para el cupo: el saldo usado debe contarse con el mismo mes en la zona del importador, compartido entre vista previa y revalidacion en la transaccion); `applyPlanLimit` debe contar unicamente grupos nuevos del mes actual; el commit revalida el cupo dentro de la transaccion con el mismo criterio), `backend/src/modules/recepcion/utils/recepcionImportWrite.js`, `recepcionImportRun.js` (nuevos), `backend/src/modules/recepcion/routes/recepcionImport.routes.js` (nuevo), `backend/src/server.js` (solo montar la ruta), `backend/src/modules/recepcion/routes/recepcion.routes.js` (solo listado `GET /orders`: columnas, `imported`, busqueda por referencia; ediciones minimas), `backend/src/modules/recepcion/utils/orderImportFilters.js` (nuevo), pruebas nuevas `backend/src/tests/recepcionImport{Routes,CellLimits,Stop,Filters}.test.js`
@@ -42,9 +42,9 @@ Contexto: `despachoImport.routes.js`, `despachoImportRun.js`, `despachoImportWri
 No hacer: cambiar el comportamiento de `POST /orders` ni `/scan`; migraciones; frontend.
 Aceptacion: grupo nuevo crea orden + lineas validadas + eventos con marcas de lote y estado correcto; orden existente valida solo pendientes; un error de un grupo no afecta a los demas; presupuesto de 90 s y lock por tenant; permiso `eliminar`; limites de celda; listado con `imported=1`, `import_batch_id`, `import_reference` y busqueda por referencia sin romper el listado actual.
 Comprobar con: `cd backend && npx vitest run --exclude '**/multiTenantIsolation.test.js'`
-Commit:
+Commit: 86b67aba
 
-## Paso 3: Archivo de indices opcionales   [pendiente]
+## Paso 3: Archivo de indices opcionales   [en curso]
 Objetivo: `127_import_recepcion_indexes.sql` con indices parciales sobre las columnas de lote, solo archivo con el procedimiento CONCURRENTLY documentado.
 Cubre: R5
 Archivos permitidos: `backend/migrations/127_import_recepcion_indexes.sql` (nuevo), `backend/src/tests/recepcionImportIndexesMigration.test.js` (nuevo)
