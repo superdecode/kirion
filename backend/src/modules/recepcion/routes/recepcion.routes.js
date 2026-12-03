@@ -5,6 +5,7 @@ import { getPermissionLevel, requirePermission, resolvePermission } from '../../
 import { checkModuleLimit } from '../../middleware/usageGuard.js'
 import { getRecepcionValidationRecordCount, refreshRecepcionOrderState } from '../utils/orderState.js'
 import { generateCodeVariations } from '../../../shared/utils/codeNormalization.js'
+import { orderImportFilters } from '../utils/orderImportFilters.js'
 
 const router = Router()
 let inboundLineColumnsCache = null
@@ -171,7 +172,7 @@ router.get('/orders',
   requirePermission('recepcion.recibir', 'ver'),
   async (req, res) => {
     try {
-      const { clientes, estado, tracking_no, reference_no, fecha_desde, fecha_hasta, q, page = 1, limit = 50 } = req.query
+      const { clientes, estado, tracking_no, reference_no, fecha_desde, fecha_hasta, page = 1, limit = 50 } = req.query
       const params = [req.tenantId]
       const where = ['o.tenant_id = $1']
 
@@ -186,11 +187,9 @@ router.get('/orders',
       if (reference_no) { params.push(`%${reference_no}%`); where.push(`o.reference_no ILIKE $${params.length}`) }
       if (fecha_desde) { params.push(fecha_desde); where.push(`o.created_at >= $${params.length}::date`) }
       if (fecha_hasta) { params.push(fecha_hasta); where.push(`o.created_at < ($${params.length}::date + interval '1 day')`) }
-      if (q) {
-        params.push(`%${q}%`)
-        const p = `$${params.length}`
-        where.push(`(o.folio ILIKE ${p} OR o.cliente ILIKE ${p} OR o.inbound_order_no ILIKE ${p} OR o.tracking_no ILIKE ${p} OR o.reference_no ILIKE ${p} OR EXISTS (SELECT 1 FROM inbound_lines il WHERE il.order_id=o.id AND il.tenant_id=o.tenant_id AND (il.custom_box_barcode ILIKE ${p} OR il.box_type ILIKE ${p} OR il.sku ILIKE ${p})))`)
-      }
+      const filters = orderImportFilters(req.query, params.length + 1)
+      where.push(...filters.clauses)
+      params.push(...filters.params)
 
       const whereClause = where.join(' AND ')
       const countRes = await req.tQuery(

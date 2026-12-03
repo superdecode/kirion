@@ -1,3 +1,4 @@
+import { localDay } from '../../../shared/import/importCore.js'
 import { importRowsError } from '../../../shared/import/importRequest.js'
 import { hasValidationMode, lookupKey, parseRecepcionImportRow, RECEPCION_CELL_LIMITS } from './recepcionImportRows.js'
 
@@ -36,7 +37,11 @@ const PLAN_LIMIT_SQL = `SELECT p.recepcion_limit AS lim FROM tenants t
   WHERE t.id = $1`
 
 const MONTH_COUNT_SQL = `SELECT COUNT(*) AS count FROM inbound_orders
-  WHERE tenant_id = $1 AND created_at >= date_trunc('month', now())`
+  WHERE tenant_id = $1
+    AND created_at >= ($2::date::timestamp AT TIME ZONE $3)
+    AND created_at < (($2::date + interval '1 month') AT TIME ZONE $3)`
+
+export const recepcionImportMonth = (instant, tz) => `${localDay(instant, tz).slice(0, 7)}-01`
 
 const unique = (values) => [...new Set(values.filter(Boolean))]
 
@@ -101,16 +106,16 @@ async function loadExistingScans(runQuery, tenantId, parsed, tz) {
   return existingScans
 }
 
-async function loadPlanUsage(runQuery, tenantId) {
+async function loadPlanUsage(runQuery, tenantId, tz, now) {
   const { rows } = await runQuery(PLAN_LIMIT_SQL, [tenantId])
   const limit = rows[0]?.lim ?? null
   if (limit === null) return { limit, used: 0 }
-  const usage = await runQuery(MONTH_COUNT_SQL, [tenantId])
+  const usage = await runQuery(MONTH_COUNT_SQL, [tenantId, recepcionImportMonth(now, tz), tz])
   return { limit, used: parseInt(usage.rows[0]?.count ?? 0, 10) }
 }
 
 /** Lecturas del tenant para planear la importacion. runQuery devuelve { rows }. */
-export async function loadRecepcionImportLookups(runQuery, tenantId, rows, tz) {
+export async function loadRecepcionImportLookups(runQuery, tenantId, rows, tz, now = new Date(), { countQuota = true } = {}) {
   const error = importRowsError(rows, RECEPCION_CELL_LIMITS)
   if (error) return { error }
 
@@ -119,7 +124,7 @@ export async function loadRecepcionImportLookups(runQuery, tenantId, rows, tz) {
   const users = emails.length ? await runQuery(OPERATORS_SQL, [tenantId, emails]) : { rows: [] }
   const orders = await loadOrders(runQuery, tenantId, parsed)
   const existingScans = await loadExistingScans(runQuery, tenantId, parsed, tz)
-  const planUsage = await loadPlanUsage(runQuery, tenantId)
+  const planUsage = countQuota ? await loadPlanUsage(runQuery, tenantId, tz, now) : undefined
   const operators = new Map(users.rows.map((user) => [
     lookupKey(user.email), { id: user.id, name: user.nombre_completo },
   ]))

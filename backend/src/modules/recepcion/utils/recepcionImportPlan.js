@@ -1,5 +1,6 @@
 import { cellText, groupRows } from '../../../shared/import/importCore.js'
 import { importRowsError } from '../../../shared/import/importRequest.js'
+import { recepcionImportMonth } from './recepcionImportData.js'
 import {
   hasValidationMode, parseRecepcionImportRow, RECEPCION_CELL_LIMITS, REQUIRED_FIELDS,
 } from './recepcionImportRows.js'
@@ -59,7 +60,7 @@ function groupByTarget(rows, parsedBySource) {
 
 function toScan({ source, code, scannedAt, operator }) {
   return {
-    row: source.row, code, scannedAt: scannedAt.toISOString(),
+    row: source.row, source, code, scannedAt: scannedAt.toISOString(),
     operatorId: operator.id, ubicacion: cellText(source.ubicacion),
   }
 }
@@ -115,12 +116,17 @@ function toPlanGroup({ key, reference, rows }, claimedLines) {
   }
 }
 
-function applyPlanLimit(groups, { limit, used }) {
+export function consumesRecepcionQuota(record, tz, now) {
+  return record.orderId === null &&
+    recepcionImportMonth(record.createdAt, tz) === recepcionImportMonth(now, tz)
+}
+
+function applyPlanLimit(groups, { limit, used }, tz, now) {
   if (limit === null) return { groups, planLimit: { limit, used } }
   const remaining = Math.max(limit - used, 0)
   let requested = 0
   const limited = groups.map((group) => {
-    if (!group.valid || group.record.orderId !== null) return group
+    if (!group.valid || !consumesRecepcionQuota(group.record, tz, now)) return group
     requested += 1
     if (requested <= remaining) return group
     return rejected(group, group.rowNumbers.map((row) => ({ row, field: null, code: 'PLAN_LIMIT_REACHED' })))
@@ -160,6 +166,6 @@ export function buildRecepcionImportPlan(rows, ctx) {
   }))
   const claimedLines = new Set()
   const planned = groupByTarget(rows, parsedBySource).map((group) => toPlanGroup(group, claimedLines))
-  const { groups, planLimit } = applyPlanLimit(planned, ctx.planUsage ?? { limit: null, used: 0 })
+  const { groups, planLimit } = applyPlanLimit(planned, ctx.planUsage ?? { limit: null, used: 0 }, ctx.tz, ctx.now)
   return { groups, planLimit, summary: summarize(groups) }
 }

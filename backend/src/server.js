@@ -63,6 +63,7 @@ import despachoDashboardRoutes from './modules/despacho/routes/dashboard.routes.
 import despachoImportRoutes from './modules/despacho/routes/despachoImport.routes.js'
 
 // Recepcion module
+import recepcionImportRoutes from './modules/recepcion/routes/recepcionImport.routes.js'
 import recepcionRoutes from './modules/recepcion/routes/recepcion.routes.js'
 import recepcionValidacionRoutes from './modules/recepcion/routes/validacion.routes.js'
 import recepcionReporteRoutes from './modules/recepcion/routes/reporte.routes.js'
@@ -286,6 +287,7 @@ app.use('/api/despacho/dashboard', tenantContext, tenantDB, moduleGuard('despach
 
 // Recepcion module
 app.use('/api/recepcion', recepcionLimiter)
+app.use('/api/recepcion/orders/import', tenantContext, tenantDB, moduleGuard('recepcion'), recepcionImportRoutes)
 app.use('/api/recepcion', tenantContext, tenantDB, moduleGuard('recepcion'), recepcionRoutes)
 app.use('/api/recepcion', tenantContext, tenantDB, moduleGuard('recepcion'), recepcionValidacionRoutes)
 app.use('/api/recepcion', tenantContext, tenantDB, moduleGuard('recepcion'), recepcionReporteRoutes)

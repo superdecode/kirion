@@ -124,6 +124,17 @@ describe('buildRecepcionImportPlan', () => {
     expect(plan.planLimit).toEqual({ limit: 5, used: 4, remaining: 1, requested: 2, rejected: 1 })
   })
 
+  it('cuenta el mes local de la primera fila y admite un grupo historico con cupo agotado', () => {
+    const plan = buildRecepcionImportPlan([
+      row(2, { referencia: 'historica', fecha_hora: '2026-11-30 23:30' }),
+      row(3, { referencia: 'historica', fecha_hora: '2026-12-01 00:05' }),
+      row(4, { referencia: 'actual', fecha_hora: '2026-12-01 00:10' }),
+    ], context({ now: new Date('2026-12-01T06:30:00Z'), planUsage: { limit: 1, used: 1 } }))
+    expect(plan.groups.map((group) => group.valid)).toEqual([true, false])
+    expect(plan.groups[0].record.createdAt).toBe('2026-12-01T05:30:00.000Z')
+    expect(plan.planLimit).toEqual({ limit: 1, used: 1, remaining: 0, requested: 1, rejected: 1 })
+  })
+
   it('admite 5000 filas y rechaza la siguiente, incluso con todas las celdas validas', () => {
     const rows = Array.from({ length: 5001 }, (_, index) => row(index + 2))
     expect(buildRecepcionImportPlan(rows.slice(0, 5000), context()).summary.rows).toBe(5000)
@@ -154,7 +165,7 @@ describe('loadRecepcionImportLookups', () => {
     const lookups = await loadRecepcionImportLookups(query, 'tenant', [
       row(2, { orden_existente: 'INB-001' }),
       row(3, { orden_existente: 'ib-01', codigo_caja: 'BOX2' }),
-    ], tz)
+    ], tz, new Date('2026-12-01T05:45:00Z'))
     expect(lookups).toEqual({
       operators: new Map([['operador@example.com', { id: 10, name: 'Operador' }]]),
       orders: new Map([['inb-001', [order()]], ['ib-01', [order()]]]),
@@ -166,6 +177,9 @@ describe('loadRecepcionImportLookups', () => {
     expect(query.mock.calls[1][1]).toEqual(['tenant', ['inb-001', 'ib-01']])
     expect(query.mock.calls[2]).toEqual([expect.stringContaining("estado_validacion = 'pendiente'"), ['tenant', ['order-1'], ['BOX2']]])
     expect(query.mock.calls[3]).toEqual([expect.stringContaining("resultado = 'correcto'"), ['tenant', ['BOX2'], ['2026-12-01'], tz]])
-    expect(query.mock.calls[5][0]).toContain("created_at >= date_trunc('month', now())")
+    expect(query.mock.calls[5]).toEqual([
+      expect.stringMatching(/created_at >=[\s\S]+created_at </),
+      ['tenant', '2026-11-01', tz],
+    ])
   })
 })
