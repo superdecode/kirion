@@ -66,7 +66,7 @@ Aceptacion: plantilla con obligatorios marcados y fila de ejemplo ignorada; limi
 Comprobar con: `cd frontend && npx vitest run`
 Commit: 2844aa34
 
-## Paso 5: Integracion en Recepcion > Recibir (frontend)   [en curso]
+## Paso 5: Integracion en Recepcion > Recibir (frontend)   [hecho]
 Objetivo: el usuario con permiso `eliminar` ve el boton Importar, el interruptor "Importados", la etiqueta "Importado" y la referencia, y el listado se refresca tras importar.
 Cubre: R5, R7
 Archivos permitidos: `frontend/src/modules/Recepcion/pages/Recibir.jsx` (ediciones minimas), archivos nuevos en `frontend/src/modules/Recepcion/import/` (parametros del listado, filtros) con pruebas
@@ -74,4 +74,4 @@ Contexto: `modules/Despacho/pages/Folios.jsx`, `folioListParams.js`, `importedFi
 No hacer: cambiar el flujo de captura, `Escanear.jsx`, `RecepcionDetalle.jsx`.
 Aceptacion: boton deshabilitado sin conexion y oculto sin permiso; el filtro "Importados" envia `imported=1`; sin regresion en el listado.
 Comprobar con: `cd frontend && npx vitest run && npm run build`
-Commit:
+Commit: 38343a81
