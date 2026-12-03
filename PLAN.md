@@ -54,7 +54,7 @@ Aceptacion: mismo formato y prueba de contenido que la 126; el codigo no depende
 Comprobar con: `cd backend && npx vitest run src/tests/recepcionImportIndexesMigration.test.js`
 Commit: 4468868b
 
-## Paso 4: Definicion, servicios y textos (frontend)   [en curso]
+## Paso 4: Definicion, servicios y textos (frontend)   [hecho]
 Objetivo: definicion del importador de Recepcion para `core/import`, servicios preview/commit (timeout 120000), bloqueo por capturas pendientes y textos `import.recepcion.*` en es y zh.
 Cubre: R1, R4, R7
 Archivos permitidos: `frontend/src/modules/Recepcion/import/*` (nuevos, con pruebas), `frontend/src/modules/Recepcion/services/recepcionService.js` (solo agregar funciones), `frontend/src/core/stores/locales/es.js`, `zh.js` y una prueba de i18n nueva junto a `despachoImportI18n.test.js`, y la extension generica de `hasPendingSync` solo si hace falta
@@ -62,9 +62,9 @@ Contexto: `modules/Despacho/import/*`, `core/import/*`, `offlineSync.js` (nombre
 No hacer: UI en `Recibir.jsx`, meter logica de Recepcion en `core/import`, tocar `offlineModules`.
 Aceptacion: plantilla con obligatorios marcados y fila de ejemplo ignorada; limites de celda del cliente iguales a los del servidor (prueba de igualdad); bloqueo con capturas pendientes de otros usuarios ignoradas; es y zh completos.
 Comprobar con: `cd frontend && npx vitest run`
-Commit:
+Commit: 2844aa34
 
-## Paso 5: Integracion en Recepcion > Recibir (frontend)   [pendiente]
+## Paso 5: Integracion en Recepcion > Recibir (frontend)   [en curso]
 Objetivo: el usuario con permiso `eliminar` ve el boton Importar, el interruptor "Importados", la etiqueta "Importado" y la referencia, y el listado se refresca tras importar.
 Cubre: R5, R7
 Archivos permitidos: `frontend/src/modules/Recepcion/pages/Recibir.jsx` (ediciones minimas), archivos nuevos en `frontend/src/modules/Recepcion/import/` (parametros del listado, filtros) con pruebas
