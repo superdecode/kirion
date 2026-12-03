@@ -24,7 +24,7 @@ Pruebas: backend `cd backend && npx vitest run --exclude '**/multiTenantIsolatio
 
 Fuera de alcance: publicar/merge/push, migraciones, importacion offline, edicion de ordenes, revisar el chino con un hablante, otros importadores.
 
-## Paso 1: Plan puro del importador (backend, pruebas primero)   [en curso]
+## Paso 1: Plan puro del importador (backend, pruebas primero)   [hecho]
 Objetivo: `buildRecepcionImportPlan(rows, ctx)` valida y agrupa filas sin tocar la base, y `loadRecepcionImportLookups` reune lo que necesita (operadores activos, ordenes existentes citadas, codigos del dia ya registrados, uso del plan).
 Cubre: R1, R2, R3, R4
 Archivos permitidos: `backend/src/modules/recepcion/utils/recepcionImportPlan.js`, `recepcionImportData.js`, `recepcionImportRows.js` (nuevos, solo si hacen falta), `backend/src/tests/recepcionImportPlan.test.js` (nuevo)
@@ -32,9 +32,9 @@ Contexto: `despachoImportPlan.js`, `despachoImportData.js`, `despachoImportRows.
 No hacer: rutas, escritura a base, frontend, tocar `importCore.js` salvo que sea imprescindible y generico.
 Aceptacion: pruebas escritas primero (fallan), luego en verde: cabeceras/obligatorios, operador activo, fecha futura, duplicado en archivo y mismo dia ya registrado, agrupacion con y sin referencia, `orden_existente` (existe, no existe, cancelada, sin modo de validacion, caja que no coincide no bloquea las demas), tope de filas, `PLAN_LIMIT_REACHED`.
 Comprobar con: `cd backend && npx vitest run src/tests/recepcionImportPlan.test.js`
-Commit:
+Commit: c847afe9
 
-## Paso 2: Escritura, rutas, montaje y listado (backend)   [pendiente]
+## Paso 2: Escritura, rutas, montaje y listado (backend)   [en curso]
 Objetivo: `POST /api/recepcion/orders/import/preview` y `/commit` funcionando con base falsa; las ordenes importadas se ven en el listado con marca y filtro.
 Cubre: R2, R3, R4, R5, R6, R8
 Archivos permitidos: `backend/src/modules/recepcion/utils/recepcionImportWrite.js`, `recepcionImportRun.js` (nuevos), `backend/src/modules/recepcion/routes/recepcionImport.routes.js` (nuevo), `backend/src/server.js` (solo montar la ruta), `backend/src/modules/recepcion/routes/recepcion.routes.js` (solo listado `GET /orders`: columnas, `imported`, busqueda por referencia; ediciones minimas), `backend/src/modules/recepcion/utils/orderImportFilters.js` (nuevo), pruebas nuevas `backend/src/tests/recepcionImport{Routes,CellLimits,Stop,Filters}.test.js`
