@@ -1943,6 +1943,7 @@ export default function Escaneo() {
   }, [activeTabId, ubicacionId, originLocation])
 
   const saveSessionMut = useMutation({
+    networkMode: 'always',
     mutationFn: (vars = {}) => {
       const { payload } = buildSavePayload(vars)
 
@@ -2032,6 +2033,7 @@ export default function Escaneo() {
   // Gate between "guardar" and the actual write: if this ubicación already has a tarima
   // registered today, offer to append instead of quietly creating a second one.
   const checkUbicacionMut = useMutation({
+    networkMode: 'always',
     mutationFn: async (vars) => {
       const built = buildSavePayload(vars)
       const targetUbicacion = built.payload.ubicacion_id

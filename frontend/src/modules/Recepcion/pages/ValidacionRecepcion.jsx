@@ -1333,6 +1333,7 @@ export default function ValidacionRecepcion({ orderId: propOrderId, initialOrder
   })
 
   const relocateUbicacionMut = useMutation({
+    networkMode: 'always',
     mutationFn: ({ from, to }) => {
       if (useOfflineStore.getState().status === 'offline') {
         // Fix not-yet-synced scans in the local queue so they sync with the
