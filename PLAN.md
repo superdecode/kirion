@@ -65,7 +65,7 @@ Aceptacion: seccion con hallazgos CRITICAL/HIGH/MEDIUM con archivo y linea, y lo
 Comprobar con: `grep -c "^## " docs/superpowers/plans/2026-12-03-auditoria-offline.md`
 Commit: 1deeb1eb
 
-## Paso 5: Surtido, remapeo de sesion y escaneo degradado (frontend, pruebas primero)   [en curso]
+## Paso 5: Surtido, remapeo de sesion y escaneo degradado (frontend, pruebas primero)   [hecho]
 Objetivo: la pantalla de Validacion nunca sigue usando el id de sesion temporal despues de un remapeo hecho por el banner, y un `ok` degradado a duplicado se reconcilia.
 Cubre: R8
 Archivos permitidos: `frontend/src/modules/Surtido/services/surtidoSync.js`, `frontend/src/modules/Surtido/stores/surtidoStore.js` (mapa persistido de sesiones remapeadas), `frontend/src/modules/Surtido/pages/Validacion.jsx` (ediciones minimas: escuchar el remapeo, resolver el id temporal al capturar, aviso), `frontend/src/core/components/common/ConnectionBanner.jsx` (solo el aviso), `frontend/src/core/stores/locales/es.js` y `zh.js`, pruebas nuevas `frontend/src/modules/Surtido/services/surtidoSync.remap.test.js` y similares
@@ -73,9 +73,9 @@ Contexto: auditoria hallazgos 30 y 31; `surtidoSync.js` (callback `onSessionRema
 No hacer: cambiar el backend ni el formato de los eventos; dejar de usar dead letters para rechazos permanentes.
 Aceptacion: pruebas primero (fallan): sync lanzado por el banner con la pantalla abierta actualiza `sessionId` por evento; una captura despues del remapeo no usa el id temporal (mapa persistido, sobrevive a recarga); un `ok` degradado se cuenta y avisa. Luego verdes.
 Comprobar con: `cd frontend && npx vitest run && npm run build`
-Commit:
+Commit: c8eb3140
 
-## Paso 6: scanned_at estricto (backend, pruebas primero)   [pendiente]
+## Paso 6: scanned_at estricto (backend, pruebas primero)   [en curso]
 Objetivo: sin tolerancia al futuro en `parseScannedAt`.
 Cubre: R9
 Archivos permitidos: `backend/src/modules/wms/utils/scannedAt.js`, `backend/src/tests/scanEventScannedAt.test.js`
