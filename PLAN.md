@@ -84,7 +84,7 @@ Aceptacion: un valor 1 ms en el futuro cae a la hora del servidor; el instante a
 Comprobar con: `cd backend && npx vitest run --exclude '**/multiTenantIsolation.test.js'`
 Commit: 93fafa82
 
-## Paso 7: Falsos exitos en la cola compartida (frontend, pruebas primero)   [en curso]
+## Paso 7: Falsos exitos en la cola compartida (frontend, pruebas primero)   [hecho]
 Objetivo: Recepcion, DropScan y tipos desconocidos dejan de contarse como sincronizados cuando no lo estan.
 Cubre: R10
 Archivos permitidos: `frontend/src/core/services/offlineSync.js`, `frontend/src/modules/Recepcion/services/recepcionService.js` (solo si hace falta devolver el cuerpo), pruebas nuevas `frontend/src/core/services/offlineSync.falseSuccess.test.js`, `frontend/src/core/stores/locales/es.js` y `zh.js`
@@ -92,9 +92,9 @@ Contexto: auditoria 7, 23, 5; `offlineSync.js` lineas ~239-250 (DUPLICADO) y ~38
 No hacer: cambiar el backend; descartar sin dead letter.
 Aceptacion: pruebas primero (fallan): `recepcion_scan` con `resultado: duplicado` o `no_encontrado` va a dead letter con codigo y ubicacion y no cuenta como `synced`; DropScan con duplicado en otra tarima va a dead letter con su peso, y un duplicado en la misma tarima sigue siendo exito; un tipo desconocido permanece en la cola y se reporta incompatibilidad. Luego verdes.
 Comprobar con: `cd frontend && npx vitest run && npm run build`
-Commit:
+Commit: ae0dbc18
 
-## Paso 8: Durabilidad de rechazos y arranque del reenvio (frontend, pruebas primero)   [pendiente]
+## Paso 8: Durabilidad de rechazos y arranque del reenvio (frontend, pruebas primero)   [en curso]
 Objetivo: un rechazo no sale de la cola hasta quedar guardado; `syncing` y el bloqueo siempre se liberan.
 Cubre: R11
 Archivos permitidos: `frontend/src/core/services/offlineSync.js`, `frontend/src/core/stores/offlineStore.js`, `frontend/src/core/stores/deadLetterStore.js`, `frontend/src/modules/Surtido/services/surtidoSync.js`, pruebas nuevas junto a lo tocado, `frontend/src/core/stores/locales/es.js` y `zh.js`
