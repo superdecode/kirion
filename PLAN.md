@@ -30,7 +30,7 @@ Aceptacion: pruebas escritas primero (fallan): create_session 409 y otros 4xx, e
 Comprobar con: `cd frontend && npx vitest run src/modules/Surtido`
 Commit: 578e7a6f
 
-## Paso 2: Hora original del escaneo reenviado (backend + frontend, pruebas primero)   [en curso]
+## Paso 2: Hora original del escaneo reenviado (backend + frontend, pruebas primero)   [hecho]
 Objetivo: `scanned_at` viaja en los eventos encolados y el servidor lo respeta con validacion.
 Cubre: R4
 Archivos permitidos: `backend/src/modules/wms/routes/wms.routes.js` (solo `POST /scan-event` y `/scan-event/manual`), `backend/src/modules/wms/utils/scannedAt.js` (nuevo), `backend/src/tests/scanEventScannedAt.test.js` (nuevo), `frontend/src/modules/Surtido/pages/Validacion.jsx` (solo agregar `scanned_at` al payload de los eventos), pruebas frontend nuevas junto a lo tocado
@@ -38,9 +38,9 @@ Contexto: rutas existentes, como persisten `pick_events.scanned_at`, helpers de 
 No hacer: cambiar conteos, estados ni reportes; aceptar fechas futuras o de mas de 7 dias.
 Aceptacion: el backend ignora `scanned_at` invalido, futuro o antiguo y usa la hora del servidor; con valor valido lo guarda; los eventos en linea siguen igual.
 Comprobar con: `cd backend && npx vitest run --exclude '**/multiTenantIsolation.test.js' && cd ../frontend && npx vitest run`
-Commit:
+Commit: ebf7a755
 
-## Paso 3: Auditoria de las colas offline (solo lectura)   [pendiente]
+## Paso 3: Auditoria de las colas offline (solo lectura)   [en curso]
 Objetivo: informe con hallazgos verificables de DropScan, Despacho, Inventario y Recepcion.
 Cubre: R5
 Archivos permitidos: `docs/superpowers/plans/2026-12-03-auditoria-offline.md` (nuevo). Ningun otro archivo.
