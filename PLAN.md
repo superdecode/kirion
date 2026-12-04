@@ -94,7 +94,7 @@ Aceptacion: pruebas primero (fallan): `recepcion_scan` con `resultado: duplicado
 Comprobar con: `cd frontend && npx vitest run && npm run build`
 Commit: ae0dbc18
 
-## Paso 8: Durabilidad de rechazos y arranque del reenvio (frontend, pruebas primero)   [en curso]
+## Paso 8: Durabilidad de rechazos y arranque del reenvio (frontend, pruebas primero)   [hecho]
 Objetivo: un rechazo no sale de la cola hasta quedar guardado; `syncing` y el bloqueo siempre se liberan.
 Cubre: R11
 Archivos permitidos: `frontend/src/core/services/offlineSync.js`, `frontend/src/core/stores/offlineStore.js`, `frontend/src/core/stores/deadLetterStore.js`, `frontend/src/modules/Surtido/services/surtidoSync.js`, `frontend/src/core/offline/kvStore.js` y `kvStore.test.js` (solo para distinguir un guardado confirmado de una copia solo en memoria), `frontend/src/core/services/offlineSync.test.js`, `offlineSync.despacho.test.js`, `offlineSync.owner.test.js` y en general cualquier prueba existente bajo `frontend/src/core/**` o `frontend/src/modules/Surtido/**` que deba simular almacenamiento persistente (ajustarlas SIN debilitar ni borrar sus aserciones), pruebas nuevas junto a lo tocado, `frontend/src/core/stores/locales/es.js` y `zh.js`
@@ -102,9 +102,9 @@ Contexto: auditoria 1, 2, 29: `offlineSync.js:54-64` (archiva y retira sin esper
 No hacer: cambiar el limite de 500 entradas ni el formato de las dead letters.
 Aceptacion: pruebas primero (fallan): si `add` devuelve `false` el elemento permanece en la cola y se reporta; si una escritura del store lanza al arrancar, `syncing` y el bloqueo se liberan. Luego verdes.
 Comprobar con: `cd frontend && npx vitest run && npm run build`
-Commit:
+Commit: 8fc8ceaa
 
-## Paso 9: Captura sin red en Inventario y reubicacion de Recepcion (frontend, pruebas primero)   [pendiente]
+## Paso 9: Captura sin red en Inventario y reubicacion de Recepcion (frontend, pruebas primero)   [en curso]
 Objetivo: las mutaciones que deciden localmente se ejecutan aunque el navegador este offline.
 Cubre: R12
 Archivos permitidos: `frontend/src/modules/Inventario/pages/Escaneo.jsx` (ediciones minimas), `frontend/src/modules/Recepcion/pages/ValidacionRecepcion.jsx` (ediciones minimas), pruebas nuevas junto a lo tocado
