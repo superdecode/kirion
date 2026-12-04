@@ -1,6 +1,8 @@
 import { useSurtidoStore } from '../stores/surtidoStore'
 import { useOfflineStore } from '../../../core/stores/offlineStore'
 import { getCurrentOwner, isReplayableBy } from '../../../core/offline/currentOwner'
+import { queueItemToLetter } from '../../../core/services/offlineRejections'
+import { tr } from '../../../core/utils/tr'
 import { createScanSession, updateScanSession, addScanEvent, addManualScanEvent } from './surtidoService'
 
 /**
@@ -24,7 +26,7 @@ import { createScanSession, updateScanSession, addScanEvent, addManualScanEvent 
 function replayPendingValidation(item) {
   if (item.kind === 'create_session') return createScanSession(item.payload.body)
   if (item.kind === 'manual') return addManualScanEvent(item.payload)
-  if (item.kind === 'ubicacion' || item.kind === 'finalize') {
+  if (sessionIdField(item) === 'id') {
     return updateScanSession(item.payload.id, item.payload.body)
   }
   return addScanEvent(item.payload)
@@ -44,16 +46,44 @@ export function isOfflineSessionId(value) {
   return String(value ?? '').startsWith('offline-')
 }
 
-// A queued item still carrying a temp session id means its create_session never
-// succeeded (it failed permanently and was dropped). Replaying it can only ever
-// produce an error, which would otherwise be retried forever while blocking the
-// rest of the FIFO queue.
-function isOrphanedPendingItem(item) {
-  if (item.kind === 'create_session') return false
-  const sessionRef = item.kind === 'ubicacion' || item.kind === 'finalize'
-    ? item.payload?.id
-    : item.payload?.session_id
-  return isOfflineSessionId(sessionRef)
+function sessionIdField(item) {
+  return item.kind === 'ubicacion' || item.kind === 'finalize' ? 'id' : 'session_id'
+}
+
+function pendingSessionId(item) {
+  return item.kind === 'create_session' ? undefined : item.payload?.[sessionIdField(item)]
+}
+
+function remapPendingItem(item, sessionIds) {
+  const realId = sessionIds.get(pendingSessionId(item))
+  return realId == null ? item : { ...item, payload: { ...item.payload, [sessionIdField(item)]: realId } }
+}
+
+// A close can reach the persisted queue before the last scan. Keep closes last
+// while preserving FIFO within each group.
+function closeLast(a, b) {
+  return Number(a.kind === 'finalize') - Number(b.kind === 'finalize')
+}
+
+function rejectionReason(item, { status, data }) {
+  const detail = data?.error || data?.message
+  const reason = detail ? `HTTP ${status}: ${detail}` : `HTTP ${status}`
+  if (item.kind !== 'create_session') return reason
+
+  const body = item.payload?.body
+  const order = body?.outbound_order_no || item.tempSessionId
+  if (status === 409 && data?.details?.status === 'open' && !body?.force) {
+    return tr('surtido.validacion.syncSessionConflict', { order, reason })
+  }
+  return tr('surtido.validacion.syncSessionRejected', { order, reason })
+}
+
+function addRejectedItem(item, reason) {
+  return useOfflineStore.getState().addDeadLetter(queueItemToLetter({
+    id: item.key,
+    type: `surtido_${item.kind || 'scan'}`,
+    payload: item.payload,
+  }, reason))
 }
 
 let syncInProgress = false
@@ -77,58 +107,62 @@ export async function syncSurtidoPendingQueue(onSessionRemap) {
 
   syncInProgress = true
   try {
-    const processed = []
+    const processed = new Set()
+    const sessionIds = new Map()
     let synced = 0
-    // Scans/manual entries/ubicacion updates that got permanently rejected on
-    // replay (orphaned sessions, or a real 4xx like the session having been
-    // closed by someone else while this item sat queued) — the caller surfaces
-    // this count so a discard is never silent, unlike a transient failure that
-    // just stays queued for the next attempt.
     let rejected = 0
-    // A close can fail faster than the last scan and reach the persisted queue
-    // first. Always replay closes last while preserving FIFO within each group.
-    const orderedQueue = [...queue].sort((a, b) =>
-      Number(a.kind === 'finalize') - Number(b.kind === 'finalize'))
-    for (const item of orderedQueue) {
-      // Drop instead of replaying: its session was never created, so this can
-      // never succeed and would otherwise block the queue permanently.
-      if (isOrphanedPendingItem(item)) {
-        processed.push(item.key)
+    const orderedQueue = [...queue].sort(closeLast)
+    for (const queued of orderedQueue) {
+      if (processed.has(queued.key)) continue
+      const item = remapPendingItem(queued, sessionIds)
+      const sessionId = pendingSessionId(item)
+      if (isOfflineSessionId(sessionId)) {
+        await addRejectedItem(item, tr('surtido.validacion.syncSessionMissing', { sessionId }))
+        processed.add(item.key)
         rejected += 1
         continue
       }
+
+      let replayed
       try {
-        const replayed = await replayPendingValidation(item)
-        if (item.kind === 'create_session' && replayed?.data?.id) {
-          for (const queued of orderedQueue) {
-            if (String(queued.payload?.session_id) === String(item.tempSessionId)) {
-              queued.payload = { ...queued.payload, session_id: replayed.data.id }
-            }
-          }
-          useSurtidoStore.setState((state) => ({
-            pendingSync: state.pendingSync.map((queued) => (
-              String(queued.payload?.session_id) === String(item.tempSessionId)
-                ? { ...queued, payload: { ...queued.payload, session_id: replayed.data.id } }
-                : queued
-            )),
-          }))
-          onSessionRemap?.(item.tempSessionId, replayed.data.id)
-        }
-        processed.push(item.key)
-        synced += 1
+        replayed = await replayPendingValidation(item)
       } catch (error) {
-        if (isPermanentSyncError(error)) {
-          // A rejected/expired item can never succeed on retry. Remove it so it
-          // cannot block later orders forever.
-          processed.push(item.key)
-          rejected += 1
-          continue
+        // Retryable errors stop replay so later requests stay in FIFO order.
+        if (!isPermanentSyncError(error)) break
+
+        const reason = rejectionReason(item, error.response)
+        await addRejectedItem(item, reason)
+        processed.add(item.key)
+        rejected += 1
+        if (item.kind === 'create_session' && isOfflineSessionId(item.tempSessionId)) {
+          // Archive dependents with the order and cause even if another request
+          // blocks replay before their position in the queue.
+          const dependents = useSurtidoStore.getState().pendingSync.filter((pending) =>
+            !processed.has(pending.key)
+            && pendingSessionId(pending) === item.tempSessionId
+            && isReplayableBy(pending, owner))
+            .sort(closeLast)
+          const dependentReason = tr('surtido.validacion.syncSessionDependentRejected', { reason })
+          await Promise.all(dependents.map((pending) => addRejectedItem(pending, dependentReason)))
+          for (const pending of dependents) processed.add(pending.key)
+          rejected += dependents.length
         }
-        // Network/5xx/429: preserve this item and everything after it to keep FIFO.
-        break
+        continue
       }
+
+      if (item.kind === 'create_session' && replayed?.data?.id && isOfflineSessionId(item.tempSessionId)) {
+        sessionIds.set(item.tempSessionId, replayed.data.id)
+        useSurtidoStore.setState((state) => ({
+          pendingSync: state.pendingSync.map((pending) => (
+            isReplayableBy(pending, owner) ? remapPendingItem(pending, sessionIds) : pending
+          )),
+        }))
+        onSessionRemap?.(item.tempSessionId, replayed.data.id)
+      }
+      processed.add(item.key)
+      synced += 1
     }
-    if (processed.length) useSurtidoStore.getState().markSynced(processed)
+    if (processed.size) useSurtidoStore.getState().markSynced([...processed])
     return { synced, rejected, pending: useSurtidoStore.getState().pendingSync.length }
   } finally {
     syncInProgress = false
