@@ -20,7 +20,7 @@ Pruebas: backend `cd backend && npx vitest run --exclude '**/multiTenantIsolatio
 
 Fuera de alcance: publicar, migraciones, cambiar flujos de captura de otros modulos sin aprobacion, idempotencia de sesiones y folios (queda anotada en la auditoria).
 
-## Paso 1: Reproducir y corregir el reenvio de Surtido (frontend, pruebas primero)   [pendiente]
+## Paso 1: Reproducir y corregir el reenvio de Surtido (frontend, pruebas primero)   [en curso]
 Objetivo: `syncSurtidoPendingQueue` no pierde escaneos en silencio y sus rechazos van a dead letters.
 Cubre: R1, R2, R3
 Archivos permitidos: `frontend/src/modules/Surtido/services/surtidoSync.js`, `frontend/src/modules/Surtido/services/surtidoSync.rejections.test.js` (nuevo), `frontend/src/modules/Surtido/stores/surtidoStore.js` (solo si hace falta), `frontend/src/core/stores/locales/es.js` y `zh.js` (textos), `frontend/src/modules/Surtido/pages/Validacion.jsx` (ediciones minimas: aviso del rechazo), el archivo de `ConnectionBanner` (solo el aviso)
