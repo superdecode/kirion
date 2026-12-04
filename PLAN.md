@@ -104,7 +104,7 @@ Aceptacion: pruebas primero (fallan): si `add` devuelve `false` el elemento perm
 Comprobar con: `cd frontend && npx vitest run && npm run build`
 Commit: 8fc8ceaa
 
-## Paso 9: Captura sin red en Inventario y reubicacion de Recepcion (frontend, pruebas primero)   [en curso]
+## Paso 9: Captura sin red en Inventario y reubicacion de Recepcion (frontend, pruebas primero)   [hecho]
 Objetivo: las mutaciones que deciden localmente se ejecutan aunque el navegador este offline.
 Cubre: R12
 Archivos permitidos: `frontend/src/modules/Inventario/pages/Escaneo.jsx` (ediciones minimas), `frontend/src/modules/Recepcion/pages/ValidacionRecepcion.jsx` (ediciones minimas), pruebas nuevas junto a lo tocado
@@ -112,4 +112,4 @@ Contexto: auditoria 18 y 26; patron ya usado en `Surtido/pages/Validacion.jsx` (
 No hacer: cambiar el flujo en linea ni los payloads.
 Aceptacion: pruebas primero (fallan): con el estado offline, `checkUbicacionMut` y `saveSessionMut` de Inventario y la mutacion de reubicacion de Recepcion ejecutan su rama offline y encolan; recargar conserva la cola.
 Comprobar con: `cd frontend && npx vitest run && npm run build`
-Commit:
+Commit: 05d0dbd8
