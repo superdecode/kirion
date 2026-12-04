@@ -108,24 +108,31 @@ export async function syncSurtidoPendingQueue(onSessionRemap) {
   // legacy data (persisted, or written by Validacion.jsx directly, before stamping
   // existed): the first sync of a user adopts them once and stamps them.
   const owner = getCurrentOwner()
-  if (owner) {
-    useSurtidoStore.setState((state) => ({
-      pendingSync: state.pendingSync.some((i) => !i.owner)
-        ? state.pendingSync.map((i) => (i.owner ? i : { ...i, owner }))
-        : state.pendingSync,
-    }))
-  }
   const queue = useSurtidoStore.getState().pendingSync.filter((i) => isReplayableBy(i, owner))
   if (queue.length === 0 || syncInProgress || useOfflineStore.getState().status === 'offline') {
     return { synced: 0, rejected: 0, pending: queue.length }
   }
 
+  const processed = new Set()
+  const degraded = []
+  let synced = 0
+  let rejected = 0
+  let syncError = null
+  const archive = async (item, reason) => {
+    if (!await addRejectedItem(item, reason)) {
+      syncError = tr('sync.rejectionNotStored', { reason })
+      return false
+    }
+    return true
+  }
+
   syncInProgress = true
   try {
-    const processed = new Set()
-    const degraded = []
-    let synced = 0
-    let rejected = 0
+    if (owner && queue.some((i) => !i.owner)) {
+      useSurtidoStore.setState((state) => ({
+        pendingSync: state.pendingSync.map((i) => (i.owner ? i : { ...i, owner })),
+      }))
+    }
     const orderedQueue = [...queue].sort(closeLast)
     for (const queued of orderedQueue) {
       if (processed.has(queued.key)) continue
@@ -133,7 +140,7 @@ export async function syncSurtidoPendingQueue(onSessionRemap) {
       const item = remapPendingItem(queued, id, resolveSurtidoSessionId(id, owner))
       const sessionId = pendingSessionId(item)
       if (isOfflineSessionId(sessionId)) {
-        await addRejectedItem(item, tr('surtido.validacion.syncSessionMissing', { sessionId }))
+        if (!await archive(item, tr('surtido.validacion.syncSessionMissing', { sessionId }))) break
         processed.add(item.key)
         rejected += 1
         continue
@@ -149,9 +156,7 @@ export async function syncSurtidoPendingQueue(onSessionRemap) {
         if (!isPermanentSyncError(error)) break
 
         const reason = rejectionReason(item, error.response)
-        await addRejectedItem(item, reason)
-        processed.add(item.key)
-        rejected += 1
+        if (!await archive(item, reason)) break
         if (item.kind === 'create_session' && isOfflineSessionId(item.tempSessionId)) {
           // Archive dependents with the order and cause even if another request
           // blocks replay before their position in the queue.
@@ -161,10 +166,16 @@ export async function syncSurtidoPendingQueue(onSessionRemap) {
             && isReplayableBy(pending, owner))
             .sort(closeLast)
           const dependentReason = tr('surtido.validacion.syncSessionDependentRejected', { reason })
-          await Promise.all(dependents.map((pending) => addRejectedItem(pending, dependentReason)))
-          for (const pending of dependents) processed.add(pending.key)
-          rejected += dependents.length
+          for (const pending of dependents) {
+            if (!await archive(pending, dependentReason)) break
+            processed.add(pending.key)
+            rejected += 1
+          }
+          // Keep the create pending until its remaining dependents retain the order's rejection reason.
+          if (syncError) break
         }
+        processed.add(item.key)
+        rejected += 1
         continue
       }
 
@@ -191,10 +202,13 @@ export async function syncSurtidoPendingQueue(onSessionRemap) {
       }
     }
     if (processed.size) useSurtidoStore.getState().markSynced([...processed])
-    for (const payload of degraded) notifyValidation('surtido:scan-degraded', payload)
-    const result = { synced, rejected, pending: useSurtidoStore.getState().pendingSync.length }
-    return degraded.length ? { ...result, degraded: degraded.length } : result
+  } catch (err) {
+    syncError = tr('sync.replayFailed', { msg: err.message })
   } finally {
     syncInProgress = false
   }
+  if (syncError) useOfflineStore.getState().setSyncError(syncError)
+  for (const payload of degraded) notifyValidation('surtido:scan-degraded', payload)
+  const result = { synced, rejected, pending: useSurtidoStore.getState().pendingSync.length }
+  return degraded.length ? { ...result, degraded: degraded.length } : result
 }

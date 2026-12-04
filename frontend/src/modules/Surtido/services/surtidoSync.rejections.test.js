@@ -37,6 +37,7 @@ vi.mock('../../../core/components/common/PendingItemsModal', () => ({
 }))
 
 import ConnectionBanner from '../../../core/components/common/ConnectionBanner'
+import * as kv from '../../../core/offline/kvStore'
 import { kvGet } from '../../../core/offline/kvStore'
 import { setCurrentOwnerGetter } from '../../../core/offline/currentOwner'
 import { useDeadLetterStore } from '../../../core/stores/deadLetterStore'
@@ -81,6 +82,31 @@ afterEach(() => {
 afterAll(() => vi.unstubAllGlobals())
 
 describe('Surtido permanent replay rejections', () => {
+  it('keeps a rejected scan pending and reports when its archive write fails', async () => {
+    const item = scan('BOX-1', 'real')
+    addScanEvent.mockRejectedValue(responseError(422, 'Caja rechazada'))
+    vi.spyOn(kv, 'kvSet').mockResolvedValueOnce(false)
+    queue(item)
+
+    expect(await syncSurtidoPendingQueue()).toMatchObject({ synced: 0, rejected: 0, pending: 1 })
+    expect(useSurtidoStore.getState().pendingSync.map(({ key }) => key)).toEqual([item.key])
+    expect(useOfflineStore.getState().lastSyncError).toMatch(/guardar.*pendiente/i)
+    expect(await syncSurtidoPendingQueue()).toEqual({ synced: 0, rejected: 1, pending: 0 })
+  })
+
+  it('keeps the session rejection context when a dependent archive must be retried', async () => {
+    createScanSession.mockRejectedValue(responseError(409, 'Orden rechazada'))
+    const write = kv.kvSet
+    vi.spyOn(kv, 'kvSet').mockImplementationOnce(write).mockResolvedValueOnce(false)
+    queue(create, scan('BOX-1'), finalize)
+
+    expect(await syncSurtidoPendingQueue()).toMatchObject({ rejected: 0, pending: 3 })
+    expect(useOfflineStore.getState().lastSyncError).toMatch(/guardar.*pendiente/i)
+    expect(await syncSurtidoPendingQueue()).toEqual({ synced: 0, rejected: 3, pending: 0 })
+    expect(letters().map(({ id }) => id)).toEqual(['create', 'BOX-1', 'close'])
+    expect(letters().every(({ reason }) => reason.includes(order))).toBe(true)
+  })
+
   it.each([
     [409, 'Esta orden ya está siendo validada'],
     [400, 'Datos de la orden inválidos'],

@@ -1,3 +1,4 @@
+import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.hoisted(() => {
@@ -10,13 +11,9 @@ vi.hoisted(() => {
 })
 
 vi.mock('./api', () => ({ default: { post: vi.fn() } }))
-vi.mock('../offline/kvStore', () => ({
-  kvDel: vi.fn().mockResolvedValue(undefined),
-  kvGet: vi.fn().mockResolvedValue(undefined),
-  kvSet: vi.fn().mockResolvedValue(true),
-}))
 
 import api from './api'
+import * as kv from '../offline/kvStore'
 import { useDeadLetterStore } from '../stores/deadLetterStore'
 import { useOfflineStore } from '../stores/offlineStore'
 import { getSyncedScanGuiaId, syncModuleQueue, syncOfflineQueue } from './offlineSync'
@@ -35,10 +32,10 @@ const duplicate = (data) => Object.assign(new Error('409'), {
 
 const letters = () => useDeadLetterStore.getState().letters
 
-beforeEach(() => {
+beforeEach(async () => {
   api.post.mockReset()
   useOfflineStore.setState({ queue: [], moduleQueue: [], syncing: false, lastSyncError: null })
-  useDeadLetterStore.setState({ letters: [], lost: 0 })
+  await useDeadLetterStore.getState().clear()
 })
 
 describe('shared offline replay confirmations', () => {
@@ -111,6 +108,31 @@ describe('shared offline replay confirmations', () => {
     await syncOfflineQueue()
 
     expect(letters()).toMatchObject([{ payload: { peso_kg: 3.25 } }])
+  })
+
+  it('archives a weight edited while the rejection write is still in flight', async () => {
+    useOfflineStore.setState({ queue: [dropscan] })
+    api.post.mockRejectedValue(duplicate({ duplicado_en: 'otra_tarima', tarima_original: 'T-28' }))
+    const write = kv.kvSet
+    let resumeWrite
+    const paused = new Promise((resolve) => { resumeWrite = resolve })
+    const archive = vi.spyOn(kv, 'kvSet').mockImplementationOnce(async (...args) => {
+      await paused
+      return write(...args)
+    })
+    const replay = syncOfflineQueue()
+    try {
+      await vi.waitFor(() => expect(archive).toHaveBeenCalled())
+      expect(useOfflineStore.getState().setQueuedScanPeso(dropscan.id, 3.25)).toBe(true)
+    } finally {
+      resumeWrite()
+      await replay
+      archive.mockRestore()
+    }
+
+    expect(useOfflineStore.getState().queue).toEqual([])
+    const stored = await kv.kvGet('deadletters')
+    expect(stored.letters).toMatchObject([{ id: dropscan.id, payload: { peso_kg: 3.25 } }])
   })
 
   it('still confirms a DropScan duplicate on the same pallet with its guide ID', async () => {

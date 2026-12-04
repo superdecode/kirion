@@ -34,7 +34,7 @@ function migratePersisted(persisted, version) {
  * On reconnect, the sync loop replays them in order.
  */
 export const useOfflineStore = create(
-  persist(
+  (setRuntime, getState, store) => persist(
     (set, get) => ({
       /** @type {{ id: number, sessionId: number, codigo_guia: string, tarimaId: number|null, timestamp: string }[]} */
       queue: [],
@@ -166,8 +166,9 @@ export const useOfflineStore = create(
 
       clearQueue: () => set({ queue: [], lastSyncError: null }),
 
-      setSyncing: (v) => set({ syncing: v }),
-      setSyncError: (err) => set({ lastSyncError: err }),
+      // Replay indicators do not need to rewrite the persisted queues.
+      setSyncing: (v) => setRuntime({ syncing: v }),
+      setSyncError: (err) => setRuntime({ lastSyncError: err }),
 
       /** Generic module queue — surtido/inventario/despacho offline scans */
       /** @type {{ id: number, type: string, payload: object, ts: string }[]} */
@@ -195,7 +196,7 @@ export const useOfflineStore = create(
       /** tempSessionId -> reason its queued create_session was rejected */
       rejectedSessions: {},
 
-      /** Resolves when persisted; the in-memory list is updated synchronously and a storage failure never throws. */
+      /** Resolves true when the letter is durably stored. */
       addDeadLetter: (letter) => useDeadLetterStore.getState().add(letter),
       clearDeadLetters: () => useDeadLetterStore.getState().clear(),
       /** tempId -> epoch ms the rejection was flagged (for the 14 day / 200 entry prune) */
@@ -266,7 +267,7 @@ export const useOfflineStore = create(
         Promise.resolve().then(finishRehydrate)
       },
     }
-  )
+  )(setRuntime, getState, store)
 )
 
 /** Post-rehydrate housekeeping: age out old rejection flags, hand legacy dead letters to IndexedDB. */

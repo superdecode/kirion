@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import 'fake-indexeddb/auto'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 vi.hoisted(() => {
   const mem = new Map()
@@ -23,12 +24,10 @@ vi.mock('../../modules/Despacho/services/despachoService', () => ({
   folioSnapshotKey: (id) => `despacho:folio:${id}`,
 }))
 vi.mock('../../modules/Recepcion/services/recepcionService', () => ({ scanCode: vi.fn(), relocateScanEvents: vi.fn() }))
-vi.mock('../offline/kvStore', () => ({
-  kvDel: vi.fn(() => Promise.resolve()),
-  kvSet: vi.fn(() => Promise.resolve()),
-  kvGet: vi.fn(() => Promise.resolve(undefined)),
-  kvKeys: vi.fn(() => Promise.resolve([])),
-}))
+vi.mock('../offline/kvStore', async (importOriginal) => {
+  const kv = await importOriginal()
+  return { ...kv, kvDel: vi.fn(kv.kvDel) }
+})
 
 import api from './api'
 import { useOfflineStore } from '../stores/offlineStore'
@@ -36,6 +35,8 @@ import { useDeadLetterStore } from '../stores/deadLetterStore'
 import { addFolioScan, createFolioRemote } from '../../modules/Despacho/services/despachoService'
 import { startSession } from '../../modules/DropScan/services/dropscanService'
 import { kvDel } from '../offline/kvStore'
+import * as kv from '../offline/kvStore'
+import { setCurrentOwnerGetter } from '../offline/currentOwner'
 import { syncModuleQueue, syncOfflineQueue } from './offlineSync'
 import { isRejectedFolio } from '../../modules/Despacho/utils/offlineFolio'
 import { isRejectedSession } from '../../modules/DropScan/utils/offlineSession'
@@ -50,13 +51,65 @@ const letters = () => useDeadLetterStore.getState().letters
 
 describe('rejections go to dead letters', () => {
   let events
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks()
     events = []
     globalThis.window = { dispatchEvent: (e) => { events.push(e); return true } }
     globalThis.CustomEvent = class { constructor(type, init) { this.type = type; this.detail = init?.detail } }
     useOfflineStore.setState({ ...base })
-    useDeadLetterStore.setState({ letters: [], lost: 0 })
+    await useDeadLetterStore.getState().clear()
+  })
+
+  afterEach(() => {
+    setCurrentOwnerGetter(null)
+    vi.restoreAllMocks()
+  })
+
+  it.each([
+    ['DropScan', 'queue', { id: 8, kind: 'scan', sessionId: 12, codigo_guia: 'G8', tarimaId: 4 }, syncOfflineQueue],
+    ['modules', 'moduleQueue', { id: 9, type: 'surtido_event', payload: { a: 1 } }, syncModuleQueue],
+  ])('keeps a rejected %s item queued until the archive confirms the write', async (_name, key, item, sync) => {
+    const { addScanEvent } = await import('../../modules/Surtido/services/surtidoService')
+    if (key === 'queue') api.post.mockRejectedValueOnce(httpErr(404, { error: 'no existe' }))
+    else addScanEvent.mockRejectedValueOnce(httpErr(422, { error: 'invalido' }))
+    useOfflineStore.setState({ [key]: [item] })
+
+    let confirm
+    const archive = vi.spyOn(kv, 'kvSet')
+      .mockReturnValueOnce(new Promise((resolve) => { confirm = resolve }))
+    const replay = sync()
+    await vi.waitFor(() => expect(archive).toHaveBeenCalled())
+    try {
+      expect(useOfflineStore.getState()[key]).toEqual([item])
+    } finally {
+      confirm(false)
+      await replay
+    }
+    expect(useOfflineStore.getState()[key]).toEqual([item])
+    expect((await replay).errors).toContainEqual(expect.stringMatching(/guardar.*pendiente/i))
+    expect(useOfflineStore.getState().lastSyncError).toMatch(/guardar.*pendiente/i)
+  })
+
+  it.each([
+    ['DropScan', 'queue', { id: 8, kind: 'scan', sessionId: 12, codigo_guia: 'G8', tarimaId: 4 }, syncOfflineQueue],
+    ['modules', 'moduleQueue', { id: 9, type: 'surtido_event', payload: { a: 1 } }, syncModuleQueue],
+  ])('releases syncing and allows retry when the %s startup write throws', async (_name, key, item, sync) => {
+    const { addScanEvent } = await import('../../modules/Surtido/services/surtidoService')
+    api.post.mockResolvedValue({ data: {} })
+    addScanEvent.mockResolvedValue({})
+    const owner = { tenantId: 'acme', userId: 1 }
+    setCurrentOwnerGetter(() => owner)
+    useOfflineStore.setState({ [key]: [item] })
+    const write = vi.spyOn(localStorage, 'setItem').mockImplementationOnce(() => {
+      throw new Error('QuotaExceededError')
+    })
+
+    expect(await sync()).toMatchObject({ synced: 0, failed: 1, errors: [expect.stringContaining('QuotaExceededError')] })
+    expect(write).toHaveBeenCalled()
+    expect(useOfflineStore.getState().syncing).toBe(false)
+    expect(useOfflineStore.getState()[key]).toEqual([{ ...item, owner }])
+    expect((await sync()).synced).toBe(1)
+    expect(useOfflineStore.getState().syncing).toBe(false)
   })
 
   it('409 on folio create keeps the dependent scans in deadLetters and emits the event', async () => {

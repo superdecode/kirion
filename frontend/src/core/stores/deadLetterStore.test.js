@@ -54,6 +54,17 @@ describe('deadLetterStore', () => {
     expect(err).toHaveBeenCalled()
   })
 
+  it('confirms a retried letter only after persisting it, without adding a duplicate', async () => {
+    const store = useDeadLetterStore.getState()
+    const write = vi.spyOn(await import('../offline/kvStore'), 'kvSet')
+    write.mockResolvedValueOnce(false)
+
+    expect(await store.add(letter(1))).toBe(false)
+    expect(await kvGet('deadletters')).toBeUndefined()
+    expect(await store.add(letter(1))).toBe(true)
+    expect(await kvGet('deadletters')).toEqual({ letters: [letter(1)], lost: 0 })
+  })
+
   it('adopts letters persisted in the old localStorage queue once', async () => {
     await useDeadLetterStore.getState().adopt([letter(1), letter(2)])
     expect(useDeadLetterStore.getState().letters.map((l) => l.id)).toEqual([1, 2])

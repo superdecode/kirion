@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { kvGet, kvSet, kvDel } from '../offline/kvStore'
+import { isPersistentStorage, kvGet, kvSet, kvDel } from '../offline/kvStore'
 import { DEAD_LETTER_KEY, capLetters } from '../offline/deadLetters'
 
 /**
@@ -10,14 +10,17 @@ import { DEAD_LETTER_KEY, capLetters } from '../offline/deadLetters'
  * for this session and never breaks enqueue or sync.
  */
 let writeChain = Promise.resolve()
+let loading = null
+const sameLetter = (a, b) => a.id === b.id && a.type === b.type
 
 /** Serialized best-effort persist of the current state; resolves false (never throws) on failure. */
-function persist(get) {
+function persist(get, letter) {
   const write = writeChain.then(async () => {
-    const { letters, lost } = get()
     try {
-      await kvSet(DEAD_LETTER_KEY, { letters, lost })
-      return true
+      if (!await get().load()) return false
+      const { letters, lost } = get()
+      const stored = await kvSet(DEAD_LETTER_KEY, { letters, lost }, { requirePersistence: true })
+      return stored === true && (!letter || letters.some((entry) => sameLetter(entry, letter)))
     } catch (err) {
       console.error('dead letters: could not persist', err?.message || err)
       return false
@@ -36,40 +39,48 @@ export const useDeadLetterStore = create((set, get) => ({
 
   /** Appends a letter. Memory is updated synchronously; resolves when persisted (or failed). */
   add: (letter) => {
-    const next = capLetters([...get().letters, letter])
+    const letters = get().letters
+    const next = capLetters([
+      ...letters.filter((entry) => !sameLetter(entry, letter)),
+      letter,
+    ])
     set((s) => ({ letters: next.letters, lost: s.lost + next.dropped }))
-    return persist(get)
+    return persist(get, letter)
   },
 
   /** Takes the letters that were persisted in the old localStorage queue. */
   adopt: (legacy) => {
     if (!Array.isArray(legacy) || legacy.length === 0) return Promise.resolve(true)
-    const next = capLetters([...legacy, ...get().letters])
+    const current = get().letters
+    const next = capLetters([...legacy.filter((letter) => !current.some((entry) => sameLetter(entry, letter))), ...current])
     set((s) => ({ letters: next.letters, lost: s.lost + next.dropped }))
     return persist(get)
   },
 
   /** Restores the stored list once, merging anything added before the read finished. */
-  load: async () => {
-    if (get().loaded) return
-    try {
-      const stored = await kvGet(DEAD_LETTER_KEY)
-      const base = Array.isArray(stored?.letters) ? stored.letters : []
-      const known = new Set(base.map((l) => l.id))
-      const merged = capLetters([...base, ...get().letters.filter((l) => !known.has(l.id))])
-      set((s) => ({
-        letters: merged.letters,
-        lost: (stored?.lost || 0) + s.lost + merged.dropped,
-        loaded: true,
-      }))
-    } catch (err) {
-      console.error('dead letters: could not load', err?.message || err)
-      set({ loaded: true })
-    }
+  load: () => {
+    if (get().loaded) return Promise.resolve(true)
+    if (loading) return loading
+    loading = (async () => {
+      try {
+        if (!await isPersistentStorage()) return false
+        const stored = await kvGet(DEAD_LETTER_KEY)
+        if (get().loaded) return true
+        const base = Array.isArray(stored?.letters) ? stored.letters : []
+        const current = get().letters
+        const merged = capLetters([...base.filter((letter) => !current.some((entry) => sameLetter(entry, letter))), ...current])
+        set({ letters: merged.letters, lost: (stored?.lost || 0) + get().lost + merged.dropped, loaded: true })
+        return true
+      } catch (err) {
+        console.error('dead letters: could not load', err?.message || err)
+        return false
+      }
+    })().finally(() => { loading = null })
+    return loading
   },
 
   clear: async () => {
-    set({ letters: [], lost: 0 })
+    set({ letters: [], lost: 0, loaded: true })
     writeChain = writeChain.then(async () => {
       try {
         await kvDel(DEAD_LETTER_KEY)

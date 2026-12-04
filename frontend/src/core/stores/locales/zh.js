@@ -2645,6 +2645,8 @@ export default {
     'sync.recepcionNotFound': '收货：订单中未找到条码 {code}。',
     'sync.recepcionUnconfirmed': '收货：服务器未确认条码 {code} 的扫描记录。',
     'sync.incompatibleEvent': '此版本不支持事件类型：{type}。',
+    'sync.rejectionNotStored': '无法保存拒绝记录，该记录仍待同步：{reason}',
+    'sync.replayFailed': '无法完成同步：{msg}',
     'desp.offline.queued': '离线：{code}，恢复联网后发送',
     'desp.offline.queuedSku': '离线：SKU {code}，恢复联网后发送',
     'desp.offline.unstableQueued': '网络不稳定：{code} 将在恢复联网后发送',

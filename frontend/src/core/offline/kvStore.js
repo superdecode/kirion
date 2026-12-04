@@ -70,13 +70,15 @@ export async function kvGet(key) {
   return request(db, 'readonly', (store) => store.get(key));
 }
 
-export async function kvSet(key, value) {
+/** @returns {Promise<boolean>} whether an IndexedDB transaction committed the value */
+export async function kvSet(key, value, { requirePersistence = false } = {}) {
   const db = await openDb();
   if (!db) {
-    memory.set(key, structuredClone(value));
-    return;
+    if (!requirePersistence) memory.set(key, structuredClone(value));
+    return false;
   }
   await request(db, 'readwrite', (store) => store.put(value, key));
+  return true;
 }
 
 export async function kvDel(key) {

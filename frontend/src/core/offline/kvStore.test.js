@@ -5,7 +5,7 @@ import { kvGet, kvSet, kvDel, kvKeys } from './kvStore.js';
 describe('kvStore (IndexedDB)', () => {
   it('round-trips a structured clone, not the same reference', async () => {
     const value = { a: 1, nested: { b: [1, 2, 3] } };
-    await kvSet('rt:1', value);
+    expect(await kvSet('rt:1', value)).toBe(true);
     const out = await kvGet('rt:1');
     expect(out).toEqual(value);
     expect(out).not.toBe(value);
@@ -39,7 +39,7 @@ describe('kvStore (fallback without indexedDB)', () => {
     try {
       const mod = await import('./kvStore.js');
       const value = { z: 1 };
-      await mod.kvSet('fb:1', value);
+      expect(await mod.kvSet('fb:1', value)).toBe(false);
       const out = await mod.kvGet('fb:1');
       expect(out).toEqual(value);
       expect(out).not.toBe(value);

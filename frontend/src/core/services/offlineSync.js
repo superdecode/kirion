@@ -51,16 +51,48 @@ const isCreateSession = (item) => item.kind === 'create_session'
 // 4xx (except 401/429) means the server rejected the request for good.
 const isPermanentRejection = (status) => status >= 400 && status < 500 && status !== 401 && status !== 429
 
-/** Moves a dropped DropScan queue item into deadLetters, then removes it from the live queue. */
-function discardQueueItem(store, item, reason) {
-  store.addDeadLetter(queueItemToLetter(item, reason))
-  store.dequeue(item.id)
+class RejectionArchiveError extends Error {}
+
+/** Removes an item only after the rejection archive confirms persistence of its latest capture. */
+async function archiveRejectedItem(store, item, reason, queue, dequeue) {
+  const getQueued = () => useOfflineStore.getState()[queue].find(({ id }) => id === item.id)
+  let current = getQueued()
+  while (current) {
+    if (!await store.addDeadLetter(queueItemToLetter(item, reason))) {
+      throw new RejectionArchiveError(tr('sync.rejectionNotStored', { reason }))
+    }
+    const latest = getQueued()
+    if (latest === current) {
+      dequeue(item.id)
+      return
+    }
+    // A weight or other capture detail can change while IndexedDB is writing.
+    current = latest
+    item = latest
+  }
 }
 
-/** Moves a dropped module queue item into deadLetters, then removes it from the live queue. */
-function discardModuleItem(store, item, reason) {
-  store.addDeadLetter(queueItemToLetter(item, reason))
-  store.dequeueModule(item.id)
+function archiveQueueItem(store, item, reason) {
+  const current = useOfflineStore.getState().queue.find(({ id }) => id === item.id)
+  return archiveRejectedItem(store, current ?? item, reason, 'queue', store.dequeue)
+}
+
+function archiveModuleItem(store, item, reason) {
+  return archiveRejectedItem(store, item, reason, 'moduleQueue', store.dequeueModule)
+}
+
+function replayError(err) {
+  return err instanceof RejectionArchiveError
+    ? err.message
+    : tr('sync.replayFailed', { msg: err.message })
+}
+
+function finishSync(store, errors, discarded) {
+  try {
+    endSync(store)
+  } finally {
+    publishSyncError(store, errors, discarded)
+  }
 }
 
 /** Sets the banner error: the summary of discarded items plus any named errors. */
@@ -85,7 +117,6 @@ function emitSessionRemap(detail) {
  * reason), or `stop` when a transient failure means the whole sync must wait.
  */
 async function syncSessionCreates(store, items, errors, counters) {
-  const rejected = new Map()
   for (const item of items) {
     try {
       const data = await startSession(item.empresa_id, item.canal_id, item.operadorPayload || {})
@@ -104,18 +135,17 @@ async function syncSessionCreates(store, items, errors, counters) {
       const status = err.response?.status
       const msg = err.response?.data?.error || err.message
       if (isPermanentRejection(status)) {
-        rejected.set(item.tempSessionId, msg)
         store.markSessionRejected(item.tempSessionId, msg)
-        discardQueueItem(store, item, msg)
+        await archiveQueueItem(store, item, msg)
         counters.discarded++
         emitSessionRejected({ tempSessionId: item.tempSessionId, reason: msg })
         continue
       }
       errors.push(tr('sync.sessionError', { msg }))
-      return { rejected, stop: true }
+      return false
     }
   }
-  return { rejected, stop: false }
+  return true
 }
 
 // queueId → real guia id, for scans that synced while the operator was still
@@ -156,15 +186,6 @@ function onQueuedScanLanded(store, item, guiaId) {
 export async function syncOfflineQueue() {
   const store = useOfflineStore.getState()
   if (syncInProgress || store.queue.length === 0) return { synced: 0, failed: 0, skipped: 0, errors: [] }
-  const { owner, foreignCount } = prepareOwnership(store)
-  if (!useOfflineStore.getState().queue.some((i) => isReplayableBy(i, owner))) {
-    if (foreignCount > 0) store.setSyncError(foreignQueueError())
-    return { synced: 0, failed: 0, skipped: foreignCount, errors: foreignCount > 0 ? [foreignQueueError()] : [] }
-  }
-
-  syncInProgress = true
-  beginSync(store)
-  store.setSyncError(null)
 
   let synced = 0
   let failed = 0
@@ -175,10 +196,18 @@ export async function syncOfflineQueue() {
   const blockedSessions = new Set()
   const counters = { discarded: 0 }
 
+  syncInProgress = true
   try {
+    beginSync(store)
+    const { owner, foreignCount } = prepareOwnership(store)
     const snapshot = useOfflineStore.getState().queue.filter((i) => isReplayableBy(i, owner))
-    const { rejected, stop } = await syncSessionCreates(store, snapshot.filter(isCreateSession), errors, counters)
-    if (stop) {
+    if (snapshot.length === 0) {
+      skipped = foreignCount
+      if (foreignCount > 0) errors.push(foreignQueueError())
+      return { synced, failed, skipped, errors }
+    }
+    store.setSyncError(null)
+    if (!await syncSessionCreates(store, snapshot.filter(isCreateSession), errors, counters)) {
       failed++
       return { synced, failed, skipped, errors }
     }
@@ -199,10 +228,11 @@ export async function syncOfflineQueue() {
         if (!item) continue
       }
 
-      if (rejected.has(item.sessionId)) {
+      const rejection = useOfflineStore.getState().rejectedSessions?.[item.sessionId]
+      if (rejection) {
+        await archiveQueueItem(store, item, tr('sync.reasonSessionRejected', { reason: rejection }))
         skipped++
-        errors.push(tr('sync.guideSessionRejected', { code: item.codigo_guia, reason: rejected.get(item.sessionId) }))
-        discardQueueItem(store, item, tr('sync.reasonSessionRejected', { reason: rejected.get(item.sessionId) }))
+        errors.push(tr('sync.guideSessionRejected', { code: item.codigo_guia, reason: rejection }))
         counters.discarded++
         continue
       }
@@ -210,16 +240,16 @@ export async function syncOfflineQueue() {
       if (isOfflineSessionId(item.sessionId)) {
         // Its create_session was queued after this sync started: leave it for the next run.
         if (liveQueue.some((i) => isCreateSession(i) && i.tempSessionId === item.sessionId)) continue
+        await archiveQueueItem(store, item, tr('sync.reasonSessionMissing'))
         skipped++
         errors.push(tr('sync.guideSessionMissing', { code: item.codigo_guia }))
-        discardQueueItem(store, item, tr('sync.reasonSessionMissing'))
         counters.discarded++
         continue
       }
 
       if (deadSessions.has(item.sessionId)) {
+        await archiveQueueItem(store, item, tr('sync.reasonSessionInvalid'))
         skipped++
-        discardQueueItem(store, item, tr('sync.reasonSessionInvalid'))
         counters.discarded++
         continue
       }
@@ -250,8 +280,7 @@ export async function syncOfflineQueue() {
 
         if (msg === 'DUPLICADO' && data?.duplicado_en === 'otra_tarima') {
           const reason = tr('sync.guideOtherPallet', { code: item.codigo_guia, pallet: data.tarima_original })
-          const current = useOfflineStore.getState().queue.find((i) => i.id === id)
-          discardQueueItem(store, current ?? item, reason)
+          await archiveQueueItem(store, item, reason)
           counters.discarded++
           failed++
           errors.push(reason)
@@ -260,9 +289,9 @@ export async function syncOfflineQueue() {
 
         if (status === 404 || (status === 400 && msg?.includes('tarima'))) {
           deadSessions.add(item.sessionId)
+          await archiveQueueItem(store, item, tr('sync.reasonSessionInvalidMsg', { msg }))
           skipped++
           errors.push(tr('sync.guideSessionInvalid', { code: item.codigo_guia }))
-          discardQueueItem(store, item, tr('sync.reasonSessionInvalidMsg', { msg }))
           counters.discarded++
           continue
         }
@@ -288,14 +317,14 @@ export async function syncOfflineQueue() {
         blockedSessions.add(item.sessionId)
       }
     }
+  } catch (err) {
+    failed++
+    errors.push(replayError(err))
   } finally {
-    // The in-progress flag must clear even if a store update below throws.
-    syncInProgress = false
     try {
-      endSync(store)
-      publishSyncError(store, errors, counters.discarded)
-    } catch (finalizeErr) {
-      console.error('offline sync finalize failed', finalizeErr?.message)
+      finishSync(store, errors, counters.discarded)
+    } finally {
+      syncInProgress = false
     }
   }
 
@@ -343,7 +372,7 @@ async function syncFolioCreate(store, item) {
  * with a named error when the create was rejected or is gone.
  * @returns {{ item: object | null, error?: string }}
  */
-function liveModuleItem(id, rejectedFolios) {
+function liveModuleItem(id) {
   const state = useOfflineStore.getState()
   const raw = state.moduleQueue.find((i) => i.id === id)
   if (!raw) return { item: null }
@@ -351,8 +380,9 @@ function liveModuleItem(id, rejectedFolios) {
   if (!FOLIO_SCAN_TYPES.includes(item.type) || !isOfflineFolioId(item.payload?.folioId)) return { item }
 
   const tempFolioId = item.payload.folioId
-  if (rejectedFolios.has(tempFolioId)) {
-    return { item, error: tr('sync.scanFolioRejected', { label: folioScanLabel(item), reason: rejectedFolios.get(tempFolioId) }) }
+  const rejection = state.rejectedFolios?.[tempFolioId]
+  if (rejection) {
+    return { item, error: tr('sync.scanFolioRejected', { label: folioScanLabel(item), reason: rejection }) }
   }
   if (state.moduleQueue.some((i) => isFolioCreate(i) && i.payload?.tempFolioId === tempFolioId)) return { item: null }
   return { item, error: tr('sync.scanFolioMissing', { label: folioScanLabel(item) }) }
@@ -367,28 +397,30 @@ function liveModuleItem(id, rejectedFolios) {
 export async function syncModuleQueue() {
   const store = useOfflineStore.getState()
   if (moduleSyncInProgress || store.moduleQueue.length === 0) return { synced: 0, failed: 0, errors: [] }
-  const { owner, foreignCount } = prepareOwnership(store)
-  if (!useOfflineStore.getState().moduleQueue.some((i) => isReplayableBy(i, owner))) {
-    if (foreignCount > 0) store.setSyncError(foreignQueueError())
-    return { synced: 0, failed: 0, errors: foreignCount > 0 ? [foreignQueueError()] : [] }
-  }
 
-  moduleSyncInProgress = true
-  beginSync(store)
   let synced = 0
   let failed = 0
   const errors = []
-  // tempFolioId -> reason the server rejected its create
-  const rejectedFolios = new Map()
   let discarded = 0
   let pendingError = null
 
+  moduleSyncInProgress = true
   try {
-    for (const { id } of useOfflineStore.getState().moduleQueue.filter((i) => isReplayableBy(i, owner))) {
-      const { item, error } = liveModuleItem(id, rejectedFolios)
+    beginSync(store)
+    const { owner, foreignCount } = prepareOwnership(store)
+    const snapshot = useOfflineStore.getState().moduleQueue.filter((i) => isReplayableBy(i, owner))
+    if (snapshot.length === 0) {
+      if (foreignCount > 0) {
+        pendingError = foreignQueueError()
+        errors.push(pendingError)
+      }
+      return { synced, failed, errors }
+    }
+    for (const { id } of snapshot) {
+      const { item, error } = liveModuleItem(id)
       if (!item) continue
       if (error) {
-        discardModuleItem(store, item, error)
+        await archiveModuleItem(store, item, error)
         discarded++
         failed++
         errors.push(error)
@@ -413,7 +445,7 @@ export async function syncModuleQueue() {
           if (outcome === 'duplicado' || outcome === 'no_encontrado') {
             const key = outcome === 'duplicado' ? 'sync.recepcionDuplicate' : 'sync.recepcionNotFound'
             const reason = tr(key, { code: payload.codigo_escaneado })
-            discardModuleItem(store, item, reason)
+            await archiveModuleItem(store, item, reason)
             discarded++
             failed++
             errors.push(reason)
@@ -446,6 +478,7 @@ export async function syncModuleQueue() {
         store.dequeueModule(item.id)
         synced++
       } catch (err) {
+        if (err instanceof RejectionArchiveError) throw err
         const status = err.response?.status
         if (status === 401 || status === 429) break
         const msg = err.response?.data?.error || err.message
@@ -455,11 +488,10 @@ export async function syncModuleQueue() {
           if (isFolioCreate(item)) {
             const tempFolioId = item.payload.tempFolioId
             const existingFolioNumero = err.response?.data?.folio_numero ?? null
-            rejectedFolios.set(tempFolioId, reason)
             store.markFolioRejected(tempFolioId, reason, existingFolioNumero)
             emitFolioRejected({ tempFolioId, reason, existingFolioNumero })
           }
-          discardModuleItem(store, item, reason)
+          await archiveModuleItem(store, item, reason)
           discarded++
           failed++
           errors.push(tr('sync.itemDiscarded', { type: item.type, msg }))
@@ -471,10 +503,16 @@ export async function syncModuleQueue() {
         }
       }
     }
+  } catch (err) {
+    failed++
+    pendingError = replayError(err)
+    errors.push(pendingError)
   } finally {
-    moduleSyncInProgress = false
-    endSync(store)
-    publishSyncError(store, pendingError ? [pendingError] : [], discarded)
+    try {
+      finishSync(store, pendingError ? [pendingError] : [], discarded)
+    } finally {
+      moduleSyncInProgress = false
+    }
   }
 
   return { synced, failed, errors }

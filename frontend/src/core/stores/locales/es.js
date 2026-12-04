@@ -2543,6 +2543,8 @@ export default {
     'sync.recepcionNotFound': 'Recepción: el código {code} no se encontró en la orden.',
     'sync.recepcionUnconfirmed': 'Recepción: el servidor no confirmó el escaneo del código {code}.',
     'sync.incompatibleEvent': 'Tipo de evento incompatible con esta versión: {type}.',
+    'sync.rejectionNotStored': 'No se pudo guardar el rechazo. El registro sigue pendiente: {reason}',
+    'sync.replayFailed': 'No se pudo completar la sincronización: {msg}',
     'desp.offline.queued': 'Offline: {code}, se enviará al recuperar conexión',
     'desp.offline.queuedSku': 'Offline: SKU {code}, se enviará al recuperar conexión',
     'desp.offline.unstableQueued': 'Conexión inestable: {code} se enviará al recuperar conexión',
