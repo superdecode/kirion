@@ -10,6 +10,7 @@ import {
   compactCanonicalCode, normalizeExpectedBoxes, matchExpectedBox,
   normalizeOptionalText, parsePositiveInt,
 } from '../utils/pickBoxes.js'
+import { parseScannedAt } from '../utils/scannedAt.js'
 import { runSurtidoSessionCreation } from '../utils/surtidoWriteLock.js'
 import { SURTIDO_COUNT_QUERY } from '../utils/surtidoLimits.js'
 import { importedSessionExpression, importSessionFilterClauses, importSessionDateClause } from '../utils/surtidoImportFilters.js'
@@ -1376,6 +1377,7 @@ router.post('/scan-event',
         manual_reason_label,
         manual_notes,
         ubicacion_nota,
+        scanned_at,
       } = req.body
       if (!session_id || !scanned_code || !scan_result) {
         return res.status(400).json({ success: false, error: 'session_id, scanned_code y scan_result son requeridos' })
@@ -1445,8 +1447,8 @@ router.post('/scan-event',
       const result = await req.tQuery(
         `INSERT INTO pick_events
            (session_id, tenant_id, scanned_code, normalized_code, matched_sku, matched_box_type, scan_result, quantity,
-            input_method, manual_reason_id, manual_reason_label, manual_notes, ubicacion_nota, operator_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+            input_method, manual_reason_id, manual_reason_label, manual_notes, ubicacion_nota, operator_id, scanned_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, COALESCE($15::timestamptz, now()))
          RETURNING *`,
         [
           session_id,
@@ -1463,6 +1465,7 @@ router.post('/scan-event',
           normalizeOptionalText(manual_notes),
           normalizeOptionalText(ubicacion_nota),
           req.fullUser?.id || null,
+          parseScannedAt(scanned_at),
         ]
       )
 
@@ -1510,6 +1513,7 @@ router.post('/scan-event/manual',
         manual_reason_label,
         manual_notes,
         ubicacion_nota,
+        scanned_at,
       } = req.body
 
       if (!session_id || !scanned_code || !manual_reason_id) {
@@ -1577,8 +1581,8 @@ router.post('/scan-event/manual',
       const result = await req.tQuery(
         `INSERT INTO pick_events
            (session_id, tenant_id, scanned_code, normalized_code, matched_sku, matched_box_type, scan_result, quantity,
-            input_method, manual_reason_id, manual_reason_label, manual_notes, ubicacion_nota, operator_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'manual', $9, $10, $11, $12, $13)
+            input_method, manual_reason_id, manual_reason_label, manual_notes, ubicacion_nota, operator_id, scanned_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'manual', $9, $10, $11, $12, $13, COALESCE($14::timestamptz, now()))
          RETURNING *`,
         [
           session_id,
@@ -1594,6 +1598,7 @@ router.post('/scan-event/manual',
           normalizeOptionalText(manual_notes),
           normalizeOptionalText(ubicacion_nota),
           req.fullUser?.id || null,
+          parseScannedAt(scanned_at),
         ]
       )
       await refreshPickSessionTotals(req, session_id)

@@ -2108,7 +2108,11 @@ const { data: reasonsData } = useQuery({
       setHistory(h => [{ code: norm, result: 'rejected', ts: Date.now() }, ...h].slice(0, 500))
       setCounts(c => ({ ...c, rejected: c.rejected + 1 }))
       setRejectedBoxModal({ open: true, code: norm })
-      addEventMut.mutate({ session_id: sessionId, scanned_code: rawCode, normalized_code: norm, scan_result: 'not_found', quantity: 1, ubicacion_nota: selectedUbicacion || null, _dedupeKey: `NF_${norm}_${Date.now()}` })
+      addEventMut.mutate({
+        session_id: sessionId, scanned_code: rawCode, normalized_code: norm,
+        scan_result: 'not_found', quantity: 1, scanned_at: new Date().toISOString(),
+        ubicacion_nota: selectedUbicacion || null, _dedupeKey: `NF_${norm}_${Date.now()}`,
+      })
       return
     }
     const eventKey = getValidationCodeKey({ normalized_code: norm, matched_box_type: matched.type === 'box' ? (matched.boxType || matched.boxCode) : null })
@@ -2121,7 +2125,11 @@ const { data: reasonsData } = useQuery({
       setLastScan({ code: norm, result: 'duplicate' })
       setHistory(h => [{ code: norm, result: 'duplicate', ts: Date.now() }, ...h].slice(0, 500))
       toast.warning(t('surtido.validacion.duplicate') + ': ' + norm)
-      addEventMut.mutate({ session_id: sessionId, scanned_code: rawCode, normalized_code: norm, scan_result: 'duplicate', quantity: 1, ubicacion_nota: selectedUbicacion || null, _dedupeKey: `DUP_${norm}_${Date.now()}` })
+      addEventMut.mutate({
+        session_id: sessionId, scanned_code: rawCode, normalized_code: norm,
+        scan_result: 'duplicate', quantity: 1, scanned_at: new Date().toISOString(),
+        ubicacion_nota: selectedUbicacion || null, _dedupeKey: `DUP_${norm}_${Date.now()}`,
+      })
       return
     }
     playSound('success')
@@ -2136,6 +2144,7 @@ const { data: reasonsData } = useQuery({
       session_id: sessionId, scanned_code: rawCode, normalized_code: norm,
       matched_box_type: matched.type === 'box' ? (matched.boxType || matched.boxCode) : null,
       matched_sku: matched.type === 'sku' ? matched.sku : null,
+      scanned_at: new Date(ts).toISOString(),
       scan_result: 'ok', quantity: 1, ubicacion_nota: selectedUbicacion || null, _dedupeKey: dedupeKey,
     })
   }, [sessionId, packageMap, productMap, addEventMut, expectedCodeLimits, selectedUbicacion, t])
@@ -2202,6 +2211,7 @@ const { data: reasonsData } = useQuery({
         session_id: sessionId, scanned_code: code, normalized_code: norm,
         matched_box_type: matched.type === 'box' ? (matched.boxType || matched.boxCode) : null,
         matched_sku: matched.type === 'sku' ? matched.sku : null,
+        scanned_at: new Date(ts).toISOString(),
         scan_result: 'ok', quantity: 1, ubicacion_nota: selectedUbicacion || null, _dedupeKey: dedupeKey,
       })
     }
@@ -2970,6 +2980,7 @@ const { data: reasonsData } = useQuery({
                   matched_sku: matched.type === 'sku' ? matched.sku : null,
                   matched_box_type: matched.type === 'box' ? (matched.boxType || matched.boxCode) : null,
                   scan_result: 'ok',
+                  scanned_at: new Date(ts).toISOString(),
                   quantity: 1,
                   manual_reason_id: Number(manualEntry.reasonId),
                   manual_reason_label: selectedReason?.nombre || null,
