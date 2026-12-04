@@ -238,14 +238,23 @@ export async function syncOfflineQueue() {
         synced++
       } catch (err) {
         const status = err.response?.status
-        const msg = err.response?.data?.error || err.message
+        const data = err.response?.data
+        const msg = data?.error || err.message
 
-        if (msg === 'DUPLICADO') {
-          // Same tarima → an earlier attempt of this very scan landed; the server
-          // already filled the weight we sent and returns the real guia id.
-          onQueuedScanLanded(store, item, err.response?.data?.guia_id)
+        if (msg === 'DUPLICADO' && data?.duplicado_en === 'tarima_actual' && data.guia_id != null) {
+          onQueuedScanLanded(store, item, data.guia_id)
           store.dequeue(item.id)
           synced++
+          continue
+        }
+
+        if (msg === 'DUPLICADO' && data?.duplicado_en === 'otra_tarima') {
+          const reason = tr('sync.guideOtherPallet', { code: item.codigo_guia, pallet: data.tarima_original })
+          const current = useOfflineStore.getState().queue.find((i) => i.id === id)
+          discardQueueItem(store, current ?? item, reason)
+          counters.discarded++
+          failed++
+          errors.push(reason)
           continue
         }
 
@@ -372,6 +381,7 @@ export async function syncModuleQueue() {
   // tempFolioId -> reason the server rejected its create
   const rejectedFolios = new Map()
   let discarded = 0
+  let pendingError = null
 
   try {
     for (const { id } of useOfflineStore.getState().moduleQueue.filter((i) => isReplayableBy(i, owner))) {
@@ -398,7 +408,23 @@ export async function syncModuleQueue() {
           await addFolioScan(item.payload.folioId, item.payload.body)
         } else if (item.type === 'recepcion_scan') {
           const { orderId, ...payload } = item.payload
-          await scanCode(orderId, payload)
+          const response = await scanCode(orderId, payload)
+          const outcome = response?.resultado
+          if (outcome === 'duplicado' || outcome === 'no_encontrado') {
+            const key = outcome === 'duplicado' ? 'sync.recepcionDuplicate' : 'sync.recepcionNotFound'
+            const reason = tr(key, { code: payload.codigo_escaneado })
+            discardModuleItem(store, item, reason)
+            discarded++
+            failed++
+            errors.push(reason)
+            continue
+          }
+          if (outcome !== 'correcto' || response.event?.id == null) {
+            pendingError = tr('sync.recepcionUnconfirmed', { code: payload.codigo_escaneado })
+            failed++
+            errors.push(pendingError)
+            break
+          }
         } else if (item.type === 'lote_commit') {
           await commitPickBatch(item.payload)
         } else if (item.type === 'dropscan_peso_update') {
@@ -411,6 +437,11 @@ export async function syncModuleQueue() {
           // before the device went offline.
           const { orderId, from, to } = item.payload
           await relocateScanEvents(orderId, from, to)
+        } else {
+          pendingError = tr('sync.incompatibleEvent', { type: item.type })
+          failed++
+          errors.push(pendingError)
+          break
         }
         store.dequeueModule(item.id)
         synced++
@@ -443,7 +474,7 @@ export async function syncModuleQueue() {
   } finally {
     moduleSyncInProgress = false
     endSync(store)
-    if (discarded > 0) store.setSyncError(discardSummary(discarded))
+    publishSyncError(store, pendingError ? [pendingError] : [], discarded)
   }
 
   return { synced, failed, errors }
