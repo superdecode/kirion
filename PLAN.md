@@ -20,7 +20,7 @@ Pruebas: backend `cd backend && npx vitest run --exclude '**/multiTenantIsolatio
 
 Fuera de alcance: publicar, migraciones, cambiar flujos de captura de otros modulos sin aprobacion, idempotencia de sesiones y folios (queda anotada en la auditoria).
 
-## Paso 1: Reproducir y corregir el reenvio de Surtido (frontend, pruebas primero)   [en curso]
+## Paso 1: Reproducir y corregir el reenvio de Surtido (frontend, pruebas primero)   [hecho]
 Objetivo: `syncSurtidoPendingQueue` no pierde escaneos en silencio y sus rechazos van a dead letters.
 Cubre: R1, R2, R3
 Archivos permitidos: `frontend/src/modules/Surtido/services/surtidoSync.js`, `frontend/src/modules/Surtido/services/surtidoSync.rejections.test.js` (nuevo), `frontend/src/modules/Surtido/stores/surtidoStore.js` (solo si hace falta), `frontend/src/core/stores/locales/es.js` y `zh.js` (textos), `frontend/src/modules/Surtido/pages/Validacion.jsx` (ediciones minimas: aviso del rechazo), `frontend/src/core/components/common/ConnectionBanner.jsx` (solo si hace falta)
@@ -28,9 +28,9 @@ Contexto: `surtidoSync.js`, `surtidoSync.owner.test.js`, `offlineRejections.js`,
 No hacer: cambiar el backend, cambiar el formato de los eventos encolados, tocar otros modulos.
 Aceptacion: pruebas escritas primero (fallan): create_session 409 y otros 4xx, escaneo 409/422/400, huerfanos por sesion no creada; el orden FIFO y el cierre al final se conservan; luego verdes. Todo rechazo permanente produce un dead letter con motivo y la cantidad rechazada se sigue avisando desde `Validacion` y desde el banner.
 Comprobar con: `cd frontend && npx vitest run src/modules/Surtido`
-Commit:
+Commit: 578e7a6f
 
-## Paso 2: Hora original del escaneo reenviado (backend + frontend, pruebas primero)   [pendiente]
+## Paso 2: Hora original del escaneo reenviado (backend + frontend, pruebas primero)   [en curso]
 Objetivo: `scanned_at` viaja en los eventos encolados y el servidor lo respeta con validacion.
 Cubre: R4
 Archivos permitidos: `backend/src/modules/wms/routes/wms.routes.js` (solo `POST /scan-event` y `/scan-event/manual`), `backend/src/modules/wms/utils/scannedAt.js` (nuevo), `backend/src/tests/scanEventScannedAt.test.js` (nuevo), `frontend/src/modules/Surtido/pages/Validacion.jsx` (solo agregar `scanned_at` al payload de los eventos), pruebas frontend nuevas junto a lo tocado
