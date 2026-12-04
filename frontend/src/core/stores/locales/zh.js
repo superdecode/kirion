@@ -1483,6 +1483,7 @@ export default {
     'surtido.validacion.syncSessionRejected': '无法创建订单 {order} 的会话（{reason}）。',
     'surtido.validacion.syncSessionDependentRejected': '因会话创建失败，记录未能保存。{reason}',
     'surtido.validacion.syncSessionMissing': '因会话 {sessionId} 未创建，记录未能保存。',
+    'surtido.validacion.pendingSyncDegraded': '同步时有 {count} 条分拣记录被判定为重复。',
     'surtido.validacion.session_closed': '此会话已关闭，本次扫描未保存 — 请重新开始此订单的验证。',
     'surtido.validacion.verifying_session': '正在验证会话…请稍等片刻再扫描。',
     'surtido.validacion.manual_blocked': '已阻止手动输入，请使用扫描枪',

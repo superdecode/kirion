@@ -39,7 +39,7 @@ import { useOfflineStore } from '../../../core/stores/offlineStore'
 import api from '../../../core/services/api'
 import { probeBackend } from '../../../core/offline/connectionMonitor'
 import { retryOutcome } from '../utils/retryConnection'
-import { syncSurtidoPendingQueue, isOfflineSessionId } from '../services/surtidoSync'
+import { syncSurtidoPendingQueue, isOfflineSessionId, resolveSurtidoSessionId, submitSurtidoScan } from '../services/surtidoSync'
 
 const SCANNER_TOTAL_MS = 2000       // base budget first-char→Enter for scanner barcodes
 // Codes past this length (QR/2D payloads, e.g. the JSON blobs some WMS scanners emit)
@@ -1335,6 +1335,12 @@ function TabSession({ tabId, isActive, initialObc, initialAutoStart, onSessionCh
   const storageKey = SESSION_KEY(tabId)
 
   useEffect(() => {
+    const applyRemap = () => setSessionId((id) => resolveSurtidoSessionId(id))
+    window.addEventListener('surtido:session-remap', applyRemap)
+    return () => window.removeEventListener('surtido:session-remap', applyRemap)
+  }, [])
+
+  useEffect(() => {
     try {
       const savedVisibility = localStorage.getItem(sidebarStorageKey)
       if (savedVisibility === 'hidden') setSidebarVisible(false)
@@ -1346,6 +1352,7 @@ function TabSession({ tabId, isActive, initialObc, initialAutoStart, onSessionCh
     if (saved) {
       try {
         const s = JSON.parse(saved)
+        s.sessionId = resolveSurtidoSessionId(s.sessionId)
         // A temp offline id whose create_session is no longer queued can never be
         // resolved to a real session, so treat it as corrupt too — restoring it
         // would send scans that the server can only reject.
@@ -1356,8 +1363,11 @@ function TabSession({ tabId, isActive, initialObc, initialAutoStart, onSessionCh
         const hasCorruptSessionId = s.sessionId === 'null' || s.sessionId === 'undefined' || hasOrphanedOfflineId
         if (s.obc && s.sessionId && !hasCorruptSessionId) {
           const restoreLocally = () => {
+            const restoredSessionId = resolveSurtidoSessionId(s.sessionId)
+            const savedKeys = new Set(s.history?.map((entry) => entry.key))
             const queuedOkCodes = useSurtidoStore.getState().pendingSync
-              .filter((item) => String(item.payload?.session_id) === String(s.sessionId) && item.payload?.scan_result === 'ok')
+              .filter((item) => resolveSurtidoSessionId(item.payload?.session_id) === restoredSessionId
+                && item.payload?.scan_result === 'ok' && !savedKeys.has(item.key))
               .map((item) => getValidationCodeKey(item.payload))
               .filter(Boolean)
             const restoredCounts = new Map(s.validatedCodeCountsArr || [])
@@ -1369,7 +1379,7 @@ function TabSession({ tabId, isActive, initialObc, initialAutoStart, onSessionCh
             queuedOkCodes.forEach((code) => {
               restoredCounts.set(code, (restoredCounts.get(code) || 0) + 1)
             })
-            setObc(s.obc); setSessionId(s.sessionId); setSessionStart(new Date(s.sessionStart))
+            setObc(s.obc); setSessionId(restoredSessionId); setSessionStart(new Date(s.sessionStart))
             setCounts(s.counts || { ok: 0, rejected: 0 })
             setItemCounts(new Map(s.itemCountsArr || []))
             setHistory(s.history || [])
@@ -1389,7 +1399,7 @@ function TabSession({ tabId, isActive, initialObc, initialAutoStart, onSessionCh
           // nothing worse we can do than trust local state — restore it so
           // scanning can resume and queue instead of getting stuck forever
           // waiting on a network call that can't succeed.
-          if (useOfflineStore.getState().status === 'offline') {
+          if (useOfflineStore.getState().status === 'offline' || isOfflineSessionId(s.sessionId)) {
             restoreLocally()
             return
           }
@@ -1660,7 +1670,7 @@ const { data: reasonsData } = useQuery({
         return
       }
       setConflictDetails(null)
-      const sid = s.id; const now = new Date()
+      const sid = resolveSurtidoSessionId(s.id); const now = new Date()
       setSessionId(sid); setSessionStart(now); setStep('session')
       setSelectedUbicacion(null); setUbicacionConfirmed(false)
       autoFinalizeLockRef.current = false
@@ -1817,15 +1827,17 @@ const { data: reasonsData } = useQuery({
         // Shared with the app-wide ConnectionBanner sync (see surtidoSync.js) so
         // this queue keeps draining even after the operator navigates away from
         // this screen — both share one lock and never run concurrently.
-        const { synced, rejected } = await syncSurtidoPendingQueue((tempId, realId) => {
-          // The active session's React state still holds the offline temp id
-          // (e.g. "offline-<uuid>") until this is remapped — otherwise every new
-          // scan made after reconnecting keeps submitting that temp id as
-          // session_id, which fails the backend's UUID column check.
-          if (String(sessionId) === String(tempId)) setSessionId(realId)
-        })
-        if (synced > 0 && sessionId) {
-          getScanSession(sessionId).then(res => hydrateFromServerEvents(res?.data?.events)).catch(() => {})
+        const { synced, rejected, degraded } = await syncSurtidoPendingQueue()
+        const realId = resolveSurtidoSessionId(sessionId)
+        const hasPendingScans = () => useSurtidoStore.getState().pendingSync.some((item) =>
+          resolveSurtidoSessionId(item.payload?.session_id) === realId)
+        if (synced > 0 && realId && !isOfflineSessionId(realId) && !hasPendingScans()) {
+          getScanSession(realId).then((res) => {
+            if (!hasPendingScans()) hydrateFromServerEvents(res?.data?.events)
+          }).catch(() => {})
+        }
+        if (degraded > 0) {
+          toast.warning(t('surtido.validacion.pendingSyncDegraded').replace('{count}', String(degraded)))
         }
         // A permanently-rejected item (e.g. the session was closed by someone
         // else while this one sat queued) must never disappear silently — the
@@ -1963,7 +1975,7 @@ const { data: reasonsData } = useQuery({
   // Without this, that downgrade was silently dropped: the box stayed "validado" on
   // screen forever with no blocking alert, even though pick_events correctly recorded
   // it as a duplicate.
-  const downgradeOptimisticOk = useCallback((vars) => {
+  const downgradeOptimisticOk = useCallback((vars, showWarning = true) => {
     const norm = vars.normalized_code || normalizeScanCode(vars.scanned_code)
     const matched = findMatchedItem(norm, packageMap, productMap)
     const eventKey = getValidationCodeKey(vars)
@@ -1983,7 +1995,7 @@ const { data: reasonsData } = useQuery({
     // The big result banner is the part the operator actually looks at; leaving it
     // green was the whole symptom. Only downgrade it if it still shows this scan —
     // a later box may already have replaced it.
-    setLastScan(prev => (prev && prev.code === norm ? { ...prev, result: 'duplicate' } : prev))
+    setLastScan(prev => (prev && prev.key === vars._dedupeKey ? { ...prev, result: 'duplicate' } : prev))
     setHistory(h => {
       const idx = h.findIndex((item) => item.key === vars._dedupeKey)
       if (idx === -1) return h
@@ -1991,16 +2003,29 @@ const { data: reasonsData } = useQuery({
       next[idx] = { ...next[idx], result: 'duplicate' }
       return next
     })
-    playSound('duplicate')
-    toast.warning(t('surtido.validacion.duplicate') + ': ' + norm)
+    if (showWarning) {
+      playSound('duplicate')
+      toast.warning(t('surtido.validacion.duplicate') + ': ' + norm)
+    }
   }, [packageMap, productMap, t])
+
+  useEffect(() => {
+    const reconcileReplay = ({ detail: payload }) => {
+      if (payload.session_id !== resolveSurtidoSessionId(sessionId)) return
+      if (history.some((entry) => entry.key === payload._dedupeKey && entry.result === 'ok')) {
+        downgradeOptimisticOk(payload, false)
+      }
+    }
+    window.addEventListener('surtido:scan-degraded', reconcileReplay)
+    return () => window.removeEventListener('surtido:scan-degraded', reconcileReplay)
+  }, [sessionId, history, downgradeOptimisticOk])
 
   const addEventMut = useMutation({
     // 'always' is required for offline scans: the offline persistence lives in onError
     // (enqueueSync below), and networkMode 'online' would pause the mutation offline so
     // neither mutationFn nor onError ever runs — the scan would be lost on reload.
     networkMode: 'always',
-    mutationFn: addScanEvent,
+    mutationFn: (payload) => submitSurtidoScan(addScanEvent, payload),
     onSuccess: (data, vars) => {
       // A scan can be the one that completes the order (refreshPickSessionTotals flips
       // pick_order_tracking server-side) — invalidate so Ordenes reflects it immediately
@@ -2042,7 +2067,7 @@ const { data: reasonsData } = useQuery({
     // Same as addEventMut: offline manual entries are queued in onError, so the mutation
     // must run (not pause) offline for that queueing to fire.
     networkMode: 'always',
-    mutationFn: (vars) => addManualScanEvent(vars),
+    mutationFn: (payload) => submitSurtidoScan(addManualScanEvent, payload),
     onSuccess: (data, vars) => {
       // Same reasoning as addEventMut: a manual entry can complete the order too.
       qc.invalidateQueries({ queryKey: ['wms-order-tracking'] })
@@ -2134,9 +2159,9 @@ const { data: reasonsData } = useQuery({
     }
     playSound('success')
     validatedCodeCountsRef.current.set(countKey, currentCount + 1)
-    setLastScan({ code: norm, result: 'ok' })
     const ts = Date.now()
     const dedupeKey = `OK_${norm}_${ts}`
+    setLastScan({ code: norm, result: 'ok', key: dedupeKey })
     setHistory(h => [{ code: norm, result: 'ok', ts, key: dedupeKey }, ...h].slice(0, 500))
     setCounts(c => ({ ...c, ok: c.ok + 1 }))
     setItemCounts(m => { const next = new Map(m); next.set(matched.displayCode, (m.get(matched.displayCode) || 0) + 1); return next })
@@ -2196,9 +2221,9 @@ const { data: reasonsData } = useQuery({
     }
     playSound('success')
     validatedCodeCountsRef.current.set(countKey, currentCount + 1)
-    setLastScan({ code: norm, result: 'ok' })
     const ts = Date.now()
     const dedupeKey = `RC_${norm}_${ts}`
+    setLastScan({ code: norm, result: 'ok', key: dedupeKey })
     setHistory(h => [{ code: norm, result: 'ok', ts, key: dedupeKey }, ...h].slice(0, 500))
     setCounts(c => ({ ...c, ok: c.ok + 1 }))
     setItemCounts(m => { const next = new Map(m); next.set(matched.displayCode, (m.get(matched.displayCode) || 0) + 1); return next })
@@ -2960,9 +2985,9 @@ const { data: reasonsData } = useQuery({
                 // queues the request itself for background sync.
                 playSound('success')
                 validatedCodeCountsRef.current.set(countKey, currentCount + 1)
-                setLastScan({ code: norm, result: 'ok' })
                 const ts = Date.now()
                 const dedupeKey = `MAN_${norm}_${ts}`
+                setLastScan({ code: norm, result: 'ok', key: dedupeKey })
                 setHistory(h => [{ code: norm, result: 'ok', ts, key: dedupeKey, isManual: true }, ...h].slice(0, 500))
                 setCounts(c => ({ ...c, ok: c.ok + 1 }))
                 setItemCounts(m => {

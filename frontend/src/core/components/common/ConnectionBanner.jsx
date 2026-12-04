@@ -52,6 +52,9 @@ export default function ConnectionBanner() {
     if (r3.rejected > 0) {
       useToastStore.getState().error(t('connection.surtidoRejected').replace('{count}', String(r3.rejected)))
     }
+    if (r3.degraded > 0) {
+      useToastStore.getState().warning(t('surtido.validacion.pendingSyncDegraded').replace('{count}', String(r3.degraded)))
+    }
   }, [t])
 
   // Auto-sync only when connectivity is restored, not on every queue/syncing state change.

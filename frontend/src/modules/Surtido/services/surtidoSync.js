@@ -18,9 +18,8 @@ import { createScanSession, updateScanSession, addScanEvent, addManualScanEvent 
  * app-wide ConnectionBanner now call this single function, sharing one
  * module-level lock so they never run concurrently.
  *
- * onSessionRemap(tempId, realId) is called whenever an offline-created session's
- * temp id gets replaced by its real server id, so a mounted Validacion.jsx can
- * update its own local sessionId state to match.
+ * The store keeps session remaps across reloads. The browser event reaches
+ * mounted validation tabs regardless of which caller starts replay.
  */
 
 function replayPendingValidation(item) {
@@ -46,6 +45,23 @@ export function isOfflineSessionId(value) {
   return String(value ?? '').startsWith('offline-')
 }
 
+export function resolveSurtidoSessionId(id, owner = getCurrentOwner()) {
+  if (!isOfflineSessionId(id)) return id
+  const remap = useSurtidoStore.getState().sessionRemaps[id]
+  return remap && isReplayableBy(remap, owner) ? remap.id : id
+}
+
+export async function submitSurtidoScan(send, payload) {
+  const sessionId = resolveSurtidoSessionId(payload.session_id)
+  // The mutation's existing error handler queues the scan until creation succeeds.
+  if (isOfflineSessionId(sessionId)) throw new Error('Offline session pending sync')
+  return send(sessionId === payload.session_id ? payload : { ...payload, session_id: sessionId })
+}
+
+function notifyValidation(type, detail) {
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(type, { detail }))
+}
+
 function sessionIdField(item) {
   return item.kind === 'ubicacion' || item.kind === 'finalize' ? 'id' : 'session_id'
 }
@@ -54,9 +70,8 @@ function pendingSessionId(item) {
   return item.kind === 'create_session' ? undefined : item.payload?.[sessionIdField(item)]
 }
 
-function remapPendingItem(item, sessionIds) {
-  const realId = sessionIds.get(pendingSessionId(item))
-  return realId == null ? item : { ...item, payload: { ...item.payload, [sessionIdField(item)]: realId } }
+function remapPendingItem(item, id, realId) {
+  return id === realId ? item : { ...item, payload: { ...item.payload, [sessionIdField(item)]: realId } }
 }
 
 // A close can reach the persisted queue before the last scan. Keep closes last
@@ -108,13 +123,14 @@ export async function syncSurtidoPendingQueue(onSessionRemap) {
   syncInProgress = true
   try {
     const processed = new Set()
-    const sessionIds = new Map()
+    const degraded = []
     let synced = 0
     let rejected = 0
     const orderedQueue = [...queue].sort(closeLast)
     for (const queued of orderedQueue) {
       if (processed.has(queued.key)) continue
-      const item = remapPendingItem(queued, sessionIds)
+      const id = pendingSessionId(queued)
+      const item = remapPendingItem(queued, id, resolveSurtidoSessionId(id, owner))
       const sessionId = pendingSessionId(item)
       if (isOfflineSessionId(sessionId)) {
         await addRejectedItem(item, tr('surtido.validacion.syncSessionMissing', { sessionId }))
@@ -125,7 +141,9 @@ export async function syncSurtidoPendingQueue(onSessionRemap) {
 
       let replayed
       try {
-        replayed = await replayPendingValidation(item)
+        const tempId = item.tempSessionId
+        const knownId = item.kind === 'create_session' && resolveSurtidoSessionId(tempId, owner)
+        replayed = knownId && knownId !== tempId ? { data: { id: knownId } } : await replayPendingValidation(item)
       } catch (error) {
         // Retryable errors stop replay so later requests stay in FIFO order.
         if (!isPermanentSyncError(error)) break
@@ -151,19 +169,31 @@ export async function syncSurtidoPendingQueue(onSessionRemap) {
       }
 
       if (item.kind === 'create_session' && replayed?.data?.id && isOfflineSessionId(item.tempSessionId)) {
-        sessionIds.set(item.tempSessionId, replayed.data.id)
+        const tempId = item.tempSessionId
+        const realId = replayed.data.id
         useSurtidoStore.setState((state) => ({
+          sessionRemaps: { ...state.sessionRemaps, [tempId]: { id: realId, owner } },
           pendingSync: state.pendingSync.map((pending) => (
-            isReplayableBy(pending, owner) ? remapPendingItem(pending, sessionIds) : pending
+            pendingSessionId(pending) === tempId && isReplayableBy(pending, owner)
+              ? remapPendingItem(pending, tempId, realId)
+              : pending
           )),
         }))
-        onSessionRemap?.(item.tempSessionId, replayed.data.id)
+        notifyValidation('surtido:session-remap', { tempId, realId })
+        onSessionRemap?.(tempId, realId)
       }
       processed.add(item.key)
-      synced += 1
+      if (sessionId != null && sessionIdField(item) === 'session_id'
+        && item.payload.scan_result === 'ok' && replayed?.data?.scan_result === 'duplicate') {
+        degraded.push(item.payload)
+      } else {
+        synced += 1
+      }
     }
     if (processed.size) useSurtidoStore.getState().markSynced([...processed])
-    return { synced, rejected, pending: useSurtidoStore.getState().pendingSync.length }
+    for (const payload of degraded) notifyValidation('surtido:scan-degraded', payload)
+    const result = { synced, rejected, pending: useSurtidoStore.getState().pendingSync.length }
+    return degraded.length ? { ...result, degraded: degraded.length } : result
   } finally {
     syncInProgress = false
   }

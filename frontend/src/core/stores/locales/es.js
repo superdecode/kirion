@@ -1403,6 +1403,7 @@ export default {
     'surtido.validacion.syncSessionRejected': 'No se pudo crear la sesión de la orden {order} ({reason}).',
     'surtido.validacion.syncSessionDependentRejected': 'El registro no se guardó porque falló la creación de su sesión. {reason}',
     'surtido.validacion.syncSessionMissing': 'El registro no se guardó porque no se creó la sesión {sessionId}.',
+    'surtido.validacion.pendingSyncDegraded': '{count} captura(s) de Surtido se registraron como duplicadas al sincronizar.',
     'surtido.validacion.session_closed': 'Esta sesión ya fue cerrada. Tu escaneo no se guardó — reinicia la validación de esta orden.',
     'surtido.validacion.verifying_session': 'Verificando sesión… espera un momento antes de escanear.',
     'surtido.validacion.manual_blocked': 'Entrada manual bloqueada. usa el escáner.',

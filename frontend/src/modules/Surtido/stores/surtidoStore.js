@@ -11,6 +11,7 @@ export const useSurtidoStore = create(
       obcTotals: {},        // { [obc]: { expected, scanned } }
       history: [],          // [{ code, result, ts, obc }]
       pendingSync: [],
+      sessionRemaps: {},
       lastSyncAt: null,
 
       setActiveOBC: (obc, sessionId, bdCodes, obcTotals) => set({
