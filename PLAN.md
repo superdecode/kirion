@@ -40,7 +40,7 @@ Aceptacion: el backend ignora `scanned_at` invalido, futuro o antiguo y usa la h
 Comprobar con: `cd backend && npx vitest run --exclude '**/multiTenantIsolation.test.js' && cd ../frontend && npx vitest run`
 Commit: ebf7a755
 
-## Paso 3: Auditoria de las colas offline (solo lectura)   [en curso]
+## Paso 3: Auditoria de las colas offline (solo lectura)   [hecho]
 Objetivo: informe con hallazgos verificables de DropScan, Despacho, Inventario y Recepcion.
 Cubre: R5
 Archivos permitidos: `docs/superpowers/plans/2026-12-03-auditoria-offline.md` (nuevo). Ningun otro archivo.
@@ -48,9 +48,9 @@ Contexto: `frontend/src/core/services/offlineSync.js`, `core/stores/offlineStore
 No hacer: editar codigo. Cada hallazgo con archivo, linea, escenario de perdida y severidad.
 Aceptacion: informe con secciones por modulo, hallazgos numerados y lista priorizada.
 Comprobar con: `test -s docs/superpowers/plans/2026-12-03-auditoria-offline.md`
-Commit:
+Commit: d87632f3
 
-## Paso 4: Revision de seguridad y calidad del diff main...HEAD (solo lectura)   [pendiente]
+## Paso 4: Revision de seguridad y calidad del diff main...HEAD (solo lectura)   [en curso]
 Objetivo: hallazgos de los importadores y del backend nuevo.
 Cubre: R6
 Archivos permitidos: `docs/superpowers/plans/2026-12-03-auditoria-offline.md` (agregar seccion). Ningun otro.
