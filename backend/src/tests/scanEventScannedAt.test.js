@@ -3,6 +3,7 @@ import router from '../modules/wms/routes/wms.routes.js'
 import { makeRes } from './helpers/surtidoImportFakes.js'
 
 const serverTime = '2026-03-01T06:00:00.000Z'
+const databaseTime = '2026-03-01T06:00:00.010Z'
 const sessionId = '01234567-89ab-4cde-8f01-23456789abcd'
 const session = {
   id: sessionId, operator_id: 1, status: 'open',
@@ -20,16 +21,16 @@ const cases = [
   ['original time', '2026-02-28T10:20:30.123Z', '2026-02-28T10:20:30.123Z'],
   ['time with offset', '2026-02-28T23:30:00-06:00', '2026-03-01T05:30:00.000Z'],
   ['exactly seven days old', '2026-02-22T06:00:00.000Z', '2026-02-22T06:00:00.000Z'],
-  ['exactly five minutes ahead', '2026-03-01T06:05:00.000Z', '2026-03-01T06:05:00.000Z'],
-  ['more than seven days old', '2026-02-22T05:59:59.999Z', serverTime],
-  ['beyond clock tolerance', '2026-03-01T06:05:00.001Z', serverTime],
-  ['impossible calendar date', '2026-02-29T05:30:00Z', serverTime],
-  ['impossible clock time', '2026-02-28T24:00:00Z', serverTime],
-  ['non-ISO date', 'Feb 28 2026 10:20:30 UTC', serverTime],
-  ['missing time zone', '2026-02-28T10:20:30', serverTime],
-  ['non-string value', 1772344800000, serverTime],
-  ['null value', null, serverTime],
-  ['legacy payload', undefined, serverTime],
+  ['exactly the server time', serverTime, serverTime],
+  ['one millisecond in the future', '2026-03-01T06:00:00.001Z', databaseTime],
+  ['more than seven days old', '2026-02-22T05:59:59.999Z', databaseTime],
+  ['impossible calendar date', '2026-02-29T05:30:00Z', databaseTime],
+  ['impossible clock time', '2026-02-28T24:00:00Z', databaseTime],
+  ['non-ISO date', 'Feb 28 2026 10:20:30 UTC', databaseTime],
+  ['missing time zone', '2026-02-28T10:20:30', databaseTime],
+  ['non-string value', 1772344800000, databaseTime],
+  ['null value', null, databaseTime],
+  ['legacy payload', undefined, databaseTime],
 ]
 
 describe.each([
@@ -44,16 +45,16 @@ describe.each([
       if (sql.includes('FROM pick_manual_reasons')) return { rows: [{ id: 1, nombre: 'Motivo' }] }
       if (sql.includes('existing_count')) return { rows: [{ existing_count: 0 }] }
       if (sql.includes('INSERT INTO pick_events')) {
-        // Model the column default and resolve the parameter bound to scanned_at.
+        // Use a distinct database time so accepting the exact server time is observable.
         const [, columns, values] = sql.match(/pick_events\s*\(([^)]+)\)\s*VALUES\s*\((.+)\)\s*RETURNING/s)
         if (!columns.split(',').some(column => column.trim() === 'scanned_at')) {
-          return { rows: [{ scanned_at: serverTime }] }
+          return { rows: [{ scanned_at: databaseTime }] }
         }
         expect(columns.trim()).toMatch(/,\s*scanned_at$/)
         const binding = values.match(/COALESCE\(\$(\d+)::timestamptz, now\(\)\)\s*$/i)
         expect(binding).not.toBeNull()
         const timestamp = params[Number(binding[1]) - 1]
-        return { rows: [{ scanned_at: new Date(timestamp === null ? serverTime : timestamp).toISOString() }] }
+        return { rows: [{ scanned_at: new Date(timestamp === null ? databaseTime : timestamp).toISOString() }] }
       }
       return { rows: [] }
     })

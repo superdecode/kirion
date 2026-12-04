@@ -1,5 +1,4 @@
 const MAX_SCAN_AGE_MS = 7 * 24 * 60 * 60 * 1000
-const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000
 const ISO_TIMESTAMP = /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)$/
 
 export function parseScannedAt(value) {
@@ -15,7 +14,7 @@ export function parseScannedAt(value) {
 
   const scannedAt = new Date(timestamp)
   const age = Date.now() - scannedAt.getTime()
-  if (!Number.isFinite(age) || age > MAX_SCAN_AGE_MS || age < -MAX_CLOCK_SKEW_MS) return null
+  if (!Number.isFinite(age) || age > MAX_SCAN_AGE_MS || age < 0) return null
 
   return scannedAt.toISOString()
 }
