@@ -75,16 +75,16 @@ Aceptacion: pruebas primero (fallan): sync lanzado por el banner con la pantalla
 Comprobar con: `cd frontend && npx vitest run && npm run build`
 Commit: c8eb3140
 
-## Paso 6: scanned_at estricto (backend, pruebas primero)   [en curso]
+## Paso 6: scanned_at estricto (backend, pruebas primero)   [hecho]
 Objetivo: sin tolerancia al futuro en `parseScannedAt`.
 Cubre: R9
 Archivos permitidos: `backend/src/modules/wms/utils/scannedAt.js`, `backend/src/tests/scanEventScannedAt.test.js`
 Contexto: informe S4-11. No hacer: tocar rutas ni frontend.
 Aceptacion: un valor 1 ms en el futuro cae a la hora del servidor; el instante actual y los pasados dentro de 7 dias se aceptan; pruebas ajustadas.
 Comprobar con: `cd backend && npx vitest run --exclude '**/multiTenantIsolation.test.js'`
-Commit:
+Commit: 93fafa82
 
-## Paso 7: Falsos exitos en la cola compartida (frontend, pruebas primero)   [pendiente]
+## Paso 7: Falsos exitos en la cola compartida (frontend, pruebas primero)   [en curso]
 Objetivo: Recepcion, DropScan y tipos desconocidos dejan de contarse como sincronizados cuando no lo estan.
 Cubre: R10
 Archivos permitidos: `frontend/src/core/services/offlineSync.js`, `frontend/src/modules/Recepcion/services/recepcionService.js` (solo si hace falta devolver el cuerpo), pruebas nuevas `frontend/src/core/services/offlineSync.falseSuccess.test.js`, `frontend/src/core/stores/locales/es.js` y `zh.js`
