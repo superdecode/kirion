@@ -152,3 +152,23 @@ it('gives an older cancellation priority over a newer conflicting folio for the 
   expect(run.mock.calls[0][0]).toMatch(/ORDER BY fo.outbound_order_no, \(fo.estado = 'devolucion'\) DESC, fo.created_at DESC/)
   expect(run.mock.calls[0][0]).toContain('f.tenant_id = fo.tenant_id')
 })
+
+describe('GET /api/despacho/folios/:id surtido totals', () => {
+  const detailHandler = router.stack.find((l) => l.route?.path === '/:id' && l.route.methods.get).route.stack.at(-1).handle
+
+  async function detailQueries() {
+    const queries = []
+    const client = { query: vi.fn(async (sql, params) => { queries.push({ sql, params }); return { rows: [] } }) }
+    const req = { tenantId: 't1', params: { id: 'f1' }, tTransaction: async (fn) => fn(client) }
+    const res = { status() { return this }, json() { return this } }
+    await detailHandler(req, res)
+    return queries
+  }
+
+  it('aggregates pick_sessions only for this tenant and the orders of the folio, not the whole table', async () => {
+    const orders = (await detailQueries()).find((q) => q.sql.includes('FROM pick_sessions'))
+    expect(orders.params).toEqual(['f1', 't1'])
+    expect(orders.sql).toMatch(/FROM pick_sessions\s+WHERE tenant_id = \$2/)
+    expect(orders.sql).toContain('outbound_order_no IN (SELECT outbound_order_no FROM dispatch_folio_orders WHERE folio_id = $1 AND tenant_id = $2)')
+  })
+})

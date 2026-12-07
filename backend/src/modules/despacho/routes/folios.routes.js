@@ -93,6 +93,8 @@ async function getFolioDetail(req, folioId) {
        LEFT JOIN (
          SELECT tenant_id, outbound_order_no, COALESCE(SUM(total_scanned), 0) AS total_scanned
          FROM pick_sessions
+         WHERE tenant_id = $2
+           AND outbound_order_no IN (SELECT outbound_order_no FROM dispatch_folio_orders WHERE folio_id = $1 AND tenant_id = $2)
          GROUP BY tenant_id, outbound_order_no
        ) ps ON ps.outbound_order_no = o.outbound_order_no AND ps.tenant_id = o.tenant_id
        WHERE o.folio_id = $1 AND o.tenant_id = $2
