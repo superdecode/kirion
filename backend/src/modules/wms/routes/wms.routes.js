@@ -10,7 +10,7 @@ import {
   compactCanonicalCode, normalizeExpectedBoxes, matchExpectedBox,
   normalizeOptionalText, parsePositiveInt,
 } from '../utils/pickBoxes.js'
-import { filterCsvStreamByCode, normalizeLookupCode } from '../utils/sheetOrderFilter.js'
+import { filterCsvStreamByCode, parseLookupCodes } from '../utils/sheetOrderFilter.js'
 import { parseTrackingWindow, buildTrackingWindowClause } from '../utils/trackingWindow.js'
 import { parseScannedAt } from '../utils/scannedAt.js'
 import { runSurtidoSessionCreation } from '../utils/surtidoWriteLock.js'
@@ -625,11 +625,11 @@ router.get('/proxy/sheet/order',
   async (req, res) => {
     try {
       const { url } = req.query
-      const code = normalizeLookupCode(req.query.code)
+      const codes = parseLookupCodes(req.query.code)
       if (!url || !String(url).startsWith('https://docs.google.com/')) {
         return res.status(400).json({ success: false, error: 'URL inválida: debe ser una hoja de Google' })
       }
-      if (!code || code.length < 4 || code.length > 100) {
+      if (codes.length === 0) {
         return res.status(400).json({ success: false, error: 'Código de orden inválido' })
       }
 
@@ -649,7 +649,7 @@ router.get('/proxy/sheet/order',
         signal: AbortSignal.timeout(ORDER_LOOKUP_TIMEOUT_MS),
       })
       if (!upstream.ok || !upstream.body) throw new Error(`HTTP ${upstream.status}`)
-      const csv = await filterCsvStreamByCode(upstream.body, code)
+      const csv = await filterCsvStreamByCode(upstream.body, codes)
       res.set('Content-Type', 'text/plain; charset=utf-8').send(csv)
     } catch (err) {
       console.error('GET wmshub/proxy/sheet/order error:', err.message)

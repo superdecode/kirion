@@ -6,13 +6,25 @@ export function normalizeLookupCode(value) {
   return String(value ?? '').toUpperCase().replace(/[^A-Z0-9_/-]/g, '')
 }
 
+export const MAX_LOOKUP_CODES = 50
+const MIN_CODE_LEN = 4
+const MAX_CODE_LEN = 100
+
+/** Parses a comma-separated `code` query value into unique, normalized, plausible codes. */
+export function parseLookupCodes(value) {
+  const codes = String(value ?? '').split(',').map(normalizeLookupCode)
+    .filter((c) => c.length >= MIN_CODE_LEN && c.length <= MAX_CODE_LEN)
+  return [...new Set(codes)].slice(0, MAX_LOOKUP_CODES)
+}
+
 /**
  * @param {AsyncIterable<Uint8Array>} chunks cuerpo de la respuesta
- * @param {string} code codigo ya normalizado (normalizeLookupCode)
- * @returns {Promise<string>} encabezado + filas coincidentes, separadas por \n
+ * @param {string|string[]} codes uno o varios codigos ya normalizados (normalizeLookupCode)
+ * @returns {Promise<string>} encabezado + filas que contienen alguno, separadas por \n
  */
-export async function filterCsvStreamByCode(chunks, code) {
-  if (!code) throw new Error('Codigo requerido')
+export async function filterCsvStreamByCode(chunks, codes) {
+  const list = (Array.isArray(codes) ? codes : [codes]).filter(Boolean)
+  if (list.length === 0) throw new Error('Codigo requerido')
   const decoder = new TextDecoder('utf-8')
   const out = []
   let header = null
@@ -21,7 +33,9 @@ export async function filterCsvStreamByCode(chunks, code) {
   const handleLine = (rawLine) => {
     const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine
     if (header === null) { header = line; return }
-    if (line && line.toUpperCase().includes(code)) out.push(line)
+    if (!line) return
+    const upper = line.toUpperCase()
+    if (list.some((code) => upper.includes(code))) out.push(line)
   }
 
   const consume = (text) => {

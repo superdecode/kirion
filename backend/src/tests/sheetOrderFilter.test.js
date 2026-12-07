@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { filterCsvStreamByCode, normalizeLookupCode } from '../modules/wms/utils/sheetOrderFilter.js'
+import { filterCsvStreamByCode, normalizeLookupCode, parseLookupCodes } from '../modules/wms/utils/sheetOrderFilter.js'
 
 const HEADER = 'Outbound_出库单号,Reference,Box'
 const enc = new TextEncoder()
@@ -55,7 +55,30 @@ describe('filterCsvStreamByCode', () => {
     expect(out).toBe(`${HEADER}\n`)
   })
 
+  it('keeps rows matching any of several codes in a single pass', async () => {
+    const out = await filterCsvStreamByCode(chunks(body, 9), ['OBC111', 'OBC444'])
+    expect(out.split('\n')).toEqual([HEADER, 'OBC111,ref1,A', 'OBC444,ref4,E', ''])
+  })
+
+  it('rejects an empty code list', async () => {
+    await expect(filterCsvStreamByCode(chunks(body, 10), [])).rejects.toThrow()
+    await expect(filterCsvStreamByCode(chunks(body, 10), ['', null])).rejects.toThrow()
+  })
+
   it('rejects an empty code', async () => {
     await expect(filterCsvStreamByCode(chunks(body, 10), '')).rejects.toThrow()
+  })
+})
+
+describe('parseLookupCodes', () => {
+  it('splits, normalizes, dedupes and drops short or junk codes', () => {
+    expect(parseLookupCodes('obc-1234, OBC-1234 ,ab,,OBC 9999')).toEqual(['OBC-1234', 'OBC9999'])
+  })
+  it('caps the batch size', () => {
+    const many = Array.from({ length: 80 }, (_, i) => `OBC${String(i).padStart(5, '0')}`).join(',')
+    expect(parseLookupCodes(many)).toHaveLength(50)
+  })
+  it('is empty for missing input', () => {
+    expect(parseLookupCodes(undefined)).toEqual([])
   })
 })
