@@ -11,6 +11,7 @@ import {
   normalizeOptionalText, parsePositiveInt,
 } from '../utils/pickBoxes.js'
 import { filterCsvStreamByCode, normalizeLookupCode } from '../utils/sheetOrderFilter.js'
+import { parseTrackingWindow, buildTrackingWindowClause } from '../utils/trackingWindow.js'
 import { parseScannedAt } from '../utils/scannedAt.js'
 import { runSurtidoSessionCreation } from '../utils/surtidoWriteLock.js'
 import { SURTIDO_COUNT_QUERY } from '../utils/surtidoLimits.js'
@@ -3109,6 +3110,9 @@ router.get('/order-tracking',
         getPublicTableColumns(req, 'pick_order_tracking'),
         getPublicTableColumns(req, 'pick_sessions'),
       ])
+      // Optional ?days=N[&include=OBC]: only recent activity (plus that order). Without it the
+      // whole tenant history is returned, which is what older clients expect.
+      const window = buildTrackingWindowClause(parseTrackingWindow(req.query), 2)
       const rows = await req.tQuery(
         `WITH stats AS (${buildPickSessionsStatsSubquery(sessionColumns, true)})
          SELECT ${buildPickOrderTrackingSelectWithStats(trackingColumns)}, s.nombre as surtidor_nombre_actual,
@@ -3123,9 +3127,9 @@ router.get('/order-tracking',
          FULL JOIN pick_order_tracking ot
            ON stats.outbound_order_no = ot.outbound_order_no AND stats.tenant_id = ot.tenant_id
          LEFT JOIN pick_surtidores s ON s.id = ot.surtidor_id
-         WHERE COALESCE(ot.tenant_id, stats.tenant_id) = $1
+         WHERE COALESCE(ot.tenant_id, stats.tenant_id) = $1${window.sql}
          ORDER BY COALESCE(ot.updated_at, stats.last_session_at, stats.first_session_at) DESC NULLS LAST`,
-        [req.tenantId]
+        [req.tenantId, ...window.params]
       )
       res.json({ success: true, data: rows.rows })
     } catch (err) {

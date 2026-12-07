@@ -17,6 +17,7 @@ import { ChartCard, NoData } from '../components/ChartCard'
 import { fmtDateString, getToday, subtractDays, toDateKey } from '../../../core/utils/dateFormat'
 import { getOutboundList } from '../../WmsHub/services/googleSheetsService'
 import { getOrderTracking, getRecords } from '../../Surtido/services/surtidoService'
+import { trackingDaysFor } from '../../Surtido/utils/trackingWindow'
 
 const ESTADO_COLORS = {
   completado:   '#22c55e',
@@ -151,9 +152,11 @@ export default function SurtidoDashboard({ dateRange }) {
     staleTime: 5 * 60_000,
   })
 
+  const trackingDays = trackingDaysFor(centerDate)
   const { data: trackingData, isLoading: trackingLoading, isFetching: trackingFetching } = useQuery({
-    queryKey: ['wms-order-tracking'],
-    queryFn: getOrderTracking,
+    // Own key (under the shared prefix so invalidations still reach it): its window follows centerDate.
+    queryKey: ['wms-order-tracking', 'dash', trackingDays],
+    queryFn: () => getOrderTracking({ days: trackingDays }),
     enabled: backendOnline,
     staleTime: 5 * 60_000,
   })

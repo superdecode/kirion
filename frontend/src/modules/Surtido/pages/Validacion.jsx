@@ -335,10 +335,12 @@ function SearchStep({ onFound }) {
   })
   const { data: trackingData } = useQuery({
     queryKey: ['wms-surtido-tracking-offline-cache'],
-    queryFn: getOrderTracking,
+    queryFn: () => getOrderTracking({ days: 14 }),
     staleTime: 60 * 1000,
     retry: 0,
     networkMode: 'always',
+    // Only read while offline (see allOrders); online it was a full extra download per mount.
+    enabled: isOffline,
   })
   const allOrders = useMemo(() => {
     const records = getRecords(outboundData)
@@ -1488,8 +1490,9 @@ const { data: reasonsData } = useQuery({
   // pick_order_tracking + pick_sessions-stats view (see QuickSearchModal above for why the old
   // getScanSessions({ pageSize: 100 }) call here was unreliable for orders outside the page).
   const { data: trackingData, status: trackingStatus } = useQuery({
-    queryKey: ['wms-sessions-list'],
-    queryFn: getOrderTracking,
+    // Recent orders for the side panel, plus this order however old (existingTrackingForObc).
+    queryKey: ['wms-sessions-list', obc],
+    queryFn: () => getOrderTracking({ days: 30, include: obc || undefined }),
     staleTime: 60000,
     enabled: step === 'session',
     // Same reasoning as detailData above: without this, trackingStatus stays 'pending'

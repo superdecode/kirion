@@ -31,6 +31,7 @@ import {
   bulkForceValidateOrders,
   getRecords,
 } from '../services/surtidoService'
+import { trackingDaysFor } from '../utils/trackingWindow'
 import api from '../../../core/services/api'
 import { getBoxStock } from '../../Inventario/services/inventarioService'
 import { normalizeCodeFast } from '../../Shared/Wms/normalizeCode'
@@ -1312,9 +1313,19 @@ export default function Ordenes() {
   // path entirely.
   const wmsErrorIsConfig = wmsErrorObj?.code === 'SHEET_NOT_CONFIGURED'
 
+  const trackingDays = trackingDaysFor(dateFrom)
+  const trackingDaysSeen = useRef(trackingDays)
+  useEffect(() => {
+    if (trackingDaysSeen.current === trackingDays) return
+    trackingDaysSeen.current = trackingDays
+    qc.invalidateQueries({ queryKey: ['wms-order-tracking'], exact: true })
+  }, [trackingDays, qc])
+
   const { data: trackingData } = useQuery({
+    // Exact key stays ['wms-order-tracking'] (optimistic cache patches use it); the window
+    // follows the applied start date and a wider one triggers a refetch (effect below).
     queryKey: ['wms-order-tracking'],
-    queryFn: getOrderTracking,
+    queryFn: () => getOrderTracking({ days: trackingDays }),
     staleTime: 5 * 60 * 1000,
     refetchOnWindowFocus: false,
     retry: 0,

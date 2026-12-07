@@ -60,7 +60,7 @@ const MODULE_STEPS = {
     ['surtido:outbound', () => getOutboundList({ forceFresh: true })],
     ['surtido:razones', () => getManualEntryReasons({ forceFresh: true })],
     ['surtido:tracking', async () => {
-      const res = await getOrderTracking();
+      const res = await getOrderTracking({ days: 30 });
       if (res?.offline) throw new Error('offline fallback served');
     }],
   ],

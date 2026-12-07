@@ -94,9 +94,14 @@ export const deleteManualEntryReason = (id) =>
 
 // Order tracking
 const ORDER_TRACKING_CACHE_KEY = 'kirion_surtido_order_tracking_v1'
-export const getOrderTracking = async () => {
+// Optional { days, include } limits the list to recent activity (plus one order). Read only
+// those two keys: react-query passes its own context object when this is used as a queryFn.
+export const getOrderTracking = async (opts) => {
+  const params = {}
+  if (Number.isFinite(opts?.days) && opts.days > 0) params.days = opts.days
+  if (typeof opts?.include === 'string' && opts.include) params.include = opts.include
   try {
-    const data = await api.get('/wmshub/order-tracking').then(r => r.data)
+    const data = await api.get('/wmshub/order-tracking', { params }).then(r => r.data)
     try { localStorage.setItem(ORDER_TRACKING_CACHE_KEY, JSON.stringify({ ts: Date.now(), data })) } catch {}
     return data
   } catch (error) {
