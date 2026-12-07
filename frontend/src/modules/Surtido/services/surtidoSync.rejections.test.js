@@ -112,7 +112,6 @@ describe('Surtido permanent replay rejections', () => {
     [400, 'Datos de la orden inválidos'],
   ])('records a rejected session (%s) and all its dependent captures', async (status, reason) => {
     const conflict = responseError(status, reason)
-    if (status === 409) conflict.response.data.details = { status: 'open', operator: 'Otro operador' }
     createScanSession.mockRejectedValueOnce(conflict)
     queue(create, finalize, scan('BOX-1'), manual, location, scan('BOX-2', 'real-other'))
 
@@ -132,7 +131,6 @@ describe('Surtido permanent replay rejections', () => {
       expect(letter.reason).toContain(order)
       expect(letter.reason).toContain(String(status))
       if (status === 400) expect(letter.reason).toContain(reason)
-      else expect(letter.reason).toMatch(/otro operador/i)
     }
     expect((await kvGet('deadletters')).letters).toEqual(letters())
   })

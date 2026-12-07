@@ -25,7 +25,7 @@ import {
   getOutboundList, getOutboundDetail,
   createScanSession, updateScanSession, addScanEvent, addManualScanEvent, clearSessionEvents,
   getManualEntryReasons,
-  upsertOrderTracking, getScanSession, getRecords, getBoxStatusDetail, getOrderTracking,
+  getScanSession, getRecords, getBoxStatusDetail, getOrderTracking,
 } from '../services/surtidoService'
 import { refreshSheet, getCacheTimestamp, getCacheStatus } from '../../WmsHub/services/googleSheetsService'
 import { captureErrorEvent } from '../../../core/services/errorTelemetry'
@@ -39,7 +39,7 @@ import { useOfflineStore } from '../../../core/stores/offlineStore'
 import api from '../../../core/services/api'
 import { probeBackend } from '../../../core/offline/connectionMonitor'
 import { retryOutcome } from '../utils/retryConnection'
-import { syncSurtidoPendingQueue, isOfflineSessionId, resolveSurtidoSessionId, submitSurtidoScan } from '../services/surtidoSync'
+import { syncSurtidoPendingQueue, listSessionConflicts, upsertOrderTrackingOrQueue, isOfflineSessionId, resolveSurtidoSessionId, submitSurtidoScan } from '../services/surtidoSync'
 
 const SCANNER_TOTAL_MS = 2000       // base budget first-char→Enter for scanner barcodes
 // Codes past this length (QR/2D payloads, e.g. the JSON blobs some WMS scanners emit)
@@ -1675,7 +1675,7 @@ const { data: reasonsData } = useQuery({
       setSelectedUbicacion(null); setUbicacionConfirmed(false)
       autoFinalizeLockRef.current = false
       persistSession(obc, sid, now, null)
-      upsertOrderTracking(obc, { status: 'validating' }).catch(() => {})
+      upsertOrderTrackingOrQueue(obc, { status: 'validating' })
       onUpdateTab({ obc, step: 'session' })
       if (data.reused) {
         getScanSession(sid).then(res => hydrateFromServerEvents(res?.data?.events)).catch(() => {})
@@ -1827,7 +1827,7 @@ const { data: reasonsData } = useQuery({
         // Shared with the app-wide ConnectionBanner sync (see surtidoSync.js) so
         // this queue keeps draining even after the operator navigates away from
         // this screen — both share one lock and never run concurrently.
-        const { synced, rejected, degraded } = await syncSurtidoPendingQueue()
+        const { synced, rejected, degraded, conflicts } = await syncSurtidoPendingQueue()
         const realId = resolveSurtidoSessionId(sessionId)
         const hasPendingScans = () => useSurtidoStore.getState().pendingSync.some((item) =>
           resolveSurtidoSessionId(item.payload?.session_id) === realId)
@@ -1835,6 +1835,12 @@ const { data: reasonsData } = useQuery({
           getScanSession(realId).then((res) => {
             if (!hasPendingScans()) hydrateFromServerEvents(res?.data?.events)
           }).catch(() => {})
+        }
+        if (conflicts > 0) {
+          const [first] = listSessionConflicts()
+          toast.error(t('surtido.conflict.toast')
+            .replace('{order}', first?.order || '')
+            .replace('{operator}', first?.operator || t('surtido.conflict.someone')))
         }
         if (degraded > 0) {
           toast.warning(t('surtido.validacion.pendingSyncDegraded').replace('{count}', String(degraded)))
@@ -2296,7 +2302,7 @@ const { data: reasonsData } = useQuery({
     },
     onSuccess: (_, vars) => {
       const orderStatus = totalExpected > 0 && counts.ok >= totalExpected ? 'complete' : 'partial'
-      upsertOrderTracking(obc, { status: orderStatus }).catch(() => {})
+      upsertOrderTrackingOrQueue(obc, { status: orderStatus })
       playSound('complete')
       toast.success(t('surtido.escaneo.session_saved'))
       qc.invalidateQueries({ queryKey: ['wms-scan-sessions'] })

@@ -3,7 +3,7 @@ import { useOfflineStore } from '../../../core/stores/offlineStore'
 import { getCurrentOwner, isReplayableBy } from '../../../core/offline/currentOwner'
 import { queueItemToLetter } from '../../../core/services/offlineRejections'
 import { tr } from '../../../core/utils/tr'
-import { createScanSession, updateScanSession, addScanEvent, addManualScanEvent } from './surtidoService'
+import { createScanSession, updateScanSession, addScanEvent, addManualScanEvent, upsertOrderTracking } from './surtidoService'
 
 /**
  * Replays Surtido's offline validation queue (scans, manual entries, ubicacion
@@ -23,6 +23,7 @@ import { createScanSession, updateScanSession, addScanEvent, addManualScanEvent 
  */
 
 function replayPendingValidation(item) {
+  if (item.kind === 'tracking') return upsertOrderTracking(item.payload.obc, item.payload.body)
   if (item.kind === 'create_session') return createScanSession(item.payload.body)
   if (item.kind === 'manual') return addManualScanEvent(item.payload)
   if (sessionIdField(item) === 'id') {
@@ -67,7 +68,7 @@ function sessionIdField(item) {
 }
 
 function pendingSessionId(item) {
-  return item.kind === 'create_session' ? undefined : item.payload?.[sessionIdField(item)]
+  return item.kind === 'create_session' || item.kind === 'tracking' ? undefined : item.payload?.[sessionIdField(item)]
 }
 
 function remapPendingItem(item, id, realId) {
@@ -75,9 +76,10 @@ function remapPendingItem(item, id, realId) {
 }
 
 // A close can reach the persisted queue before the last scan. Keep closes last
-// while preserving FIFO within each group.
+// (and order-tracking status updates after them) while preserving FIFO within each group.
+const REPLAY_RANK = { finalize: 1, tracking: 2 }
 function closeLast(a, b) {
-  return Number(a.kind === 'finalize') - Number(b.kind === 'finalize')
+  return (REPLAY_RANK[a.kind] || 0) - (REPLAY_RANK[b.kind] || 0)
 }
 
 function rejectionReason(item, { status, data }) {
@@ -101,6 +103,96 @@ function addRejectedItem(item, reason) {
   }, reason))
 }
 
+function isRetryableTrackingError(error) {
+  return !error?.response || [502, 503, 504].includes(error.response.status)
+}
+
+/**
+ * Updates an order's tracking status without losing it when the network is down:
+ * offline (or on a network/5xx failure) the update is queued and replayed by
+ * syncSurtidoPendingQueue. Only the latest status per order is kept. Permanent
+ * rejections (4xx) are dropped like before — they would never succeed on replay.
+ */
+export async function upsertOrderTrackingOrQueue(obc, body) {
+  const enqueue = () => {
+    useSurtidoStore.setState((s) => ({
+      pendingSync: s.pendingSync.filter((i) => !(i.kind === 'tracking' && i.payload?.obc === obc)),
+    }))
+    useSurtidoStore.getState().enqueueSync({
+      key: `TRACKING_${obc}_${Date.now()}`,
+      kind: 'tracking',
+      payload: { obc, body },
+    })
+  }
+  if (useOfflineStore.getState().status === 'offline') return enqueue()
+  try {
+    await upsertOrderTracking(obc, body)
+  } catch (error) {
+    if (isRetryableTrackingError(error)) enqueue()
+  }
+}
+
+/**
+ * An offline-created session is rejected with 409 when another operator already has that
+ * order open. Those scans are NOT lost: the session is flagged `blocked` and kept (with its
+ * scans) until the operator chooses to close the other session and retry (force) or discard.
+ */
+function isSessionConflict(item, error) {
+  const res = error?.response
+  return item.kind === 'create_session' && res?.status === 409
+    && res?.data?.details?.status === 'open' && !item.payload?.body?.force
+}
+
+function blockedTempIds(queue) {
+  return new Set(queue.filter((i) => i.kind === 'create_session' && i.blocked).map((i) => i.tempSessionId))
+}
+
+function isHeldByConflict(item, blockedTemps) {
+  if (item.kind === 'create_session') return Boolean(item.blocked)
+  const id = pendingSessionId(item)
+  return id != null && blockedTemps.has(id)
+}
+
+export function listSessionConflicts() {
+  const pending = useSurtidoStore.getState().pendingSync
+  return pending.filter((i) => i.kind === 'create_session' && i.blocked).map((i) => ({
+    key: i.key,
+    tempSessionId: i.tempSessionId,
+    order: i.payload?.body?.outbound_order_no || '',
+    operator: i.blocked.operator || '',
+    pendingCount: pending.filter((p) => p.key !== i.key && pendingSessionId(p) === i.tempSessionId).length,
+  }))
+}
+
+/** Closes the other operator's session (force) and replays the held scans. */
+export async function retrySessionConflict(key) {
+  useSurtidoStore.setState((state) => ({
+    pendingSync: state.pendingSync.map((i) => {
+      if (i.key !== key || i.kind !== 'create_session') return i
+      const { blocked, ...rest } = i
+      return { ...rest, payload: { ...i.payload, body: { ...i.payload?.body, force: true } } }
+    }),
+  }))
+  return syncSurtidoPendingQueue()
+}
+
+/** Gives up on a blocked session: it and its scans go to the rejected list. Returns how many were archived. */
+export async function discardSessionConflict(key) {
+  const pending = useSurtidoStore.getState().pendingSync
+  const create = pending.find((i) => i.key === key && i.kind === 'create_session')
+  if (!create) return 0
+  const order = create.payload?.body?.outbound_order_no || create.tempSessionId
+  const reason = tr('surtido.validacion.syncSessionConflict', { order, reason: `HTTP 409: ${create.blocked?.operator || ''}` })
+  const group = [create, ...pending.filter((p) => p.key !== key && pendingSessionId(p) === create.tempSessionId)]
+  const archived = []
+  for (const item of group) {
+    if (!await addRejectedItem(item, reason)) break
+    archived.push(item.key)
+  }
+  if (archived.length) useSurtidoStore.getState().markSynced(archived)
+  return archived.length
+}
+
 let syncInProgress = false
 
 export async function syncSurtidoPendingQueue(onSessionRemap) {
@@ -108,9 +200,11 @@ export async function syncSurtidoPendingQueue(onSessionRemap) {
   // legacy data (persisted, or written by Validacion.jsx directly, before stamping
   // existed): the first sync of a user adopts them once and stamps them.
   const owner = getCurrentOwner()
-  const queue = useSurtidoStore.getState().pendingSync.filter((i) => isReplayableBy(i, owner))
+  const owned = useSurtidoStore.getState().pendingSync.filter((i) => isReplayableBy(i, owner))
+  const heldTemps = blockedTempIds(owned)
+  const queue = owned.filter((i) => !isHeldByConflict(i, heldTemps))
   if (queue.length === 0 || syncInProgress || useOfflineStore.getState().status === 'offline') {
-    return { synced: 0, rejected: 0, pending: queue.length }
+    return { synced: 0, rejected: 0, pending: owned.length }
   }
 
   const processed = new Set()
@@ -118,6 +212,8 @@ export async function syncSurtidoPendingQueue(onSessionRemap) {
   let synced = 0
   let rejected = 0
   let syncError = null
+  const conflicts = []
+  const skipped = new Set()
   const archive = async (item, reason) => {
     if (!await addRejectedItem(item, reason)) {
       syncError = tr('sync.rejectionNotStored', { reason })
@@ -135,7 +231,7 @@ export async function syncSurtidoPendingQueue(onSessionRemap) {
     }
     const orderedQueue = [...queue].sort(closeLast)
     for (const queued of orderedQueue) {
-      if (processed.has(queued.key)) continue
+      if (processed.has(queued.key) || skipped.has(queued.key)) continue
       const id = pendingSessionId(queued)
       const item = remapPendingItem(queued, id, resolveSurtidoSessionId(id, owner))
       const sessionId = pendingSessionId(item)
@@ -154,6 +250,17 @@ export async function syncSurtidoPendingQueue(onSessionRemap) {
       } catch (error) {
         // Retryable errors stop replay so later requests stay in FIFO order.
         if (!isPermanentSyncError(error)) break
+
+        if (isSessionConflict(item, error)) {
+          const details = error.response.data.details
+          const blocked = { operator: details.operator || '', sessionId: details.session_id || null, at: Date.now() }
+          useSurtidoStore.setState((state) => ({
+            pendingSync: state.pendingSync.map((p) => (p.key === queued.key ? { ...p, blocked } : p)),
+          }))
+          orderedQueue.filter((p) => pendingSessionId(p) === item.tempSessionId).forEach((p) => skipped.add(p.key))
+          conflicts.push({ key: queued.key, order: item.payload?.body?.outbound_order_no || '', operator: blocked.operator })
+          continue
+        }
 
         const reason = rejectionReason(item, error.response)
         if (!await archive(item, reason)) break
@@ -209,6 +316,11 @@ export async function syncSurtidoPendingQueue(onSessionRemap) {
   }
   if (syncError) useOfflineStore.getState().setSyncError(syncError)
   for (const payload of degraded) notifyValidation('surtido:scan-degraded', payload)
+  for (const detail of conflicts) notifyValidation('surtido:session-conflict', detail)
   const result = { synced, rejected, pending: useSurtidoStore.getState().pendingSync.length }
-  return degraded.length ? { ...result, degraded: degraded.length } : result
+  return {
+    ...result,
+    ...(degraded.length ? { degraded: degraded.length } : {}),
+    ...(conflicts.length ? { conflicts: conflicts.length } : {}),
+  }
 }

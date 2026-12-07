@@ -4,7 +4,8 @@ import { CloudOff, RefreshCw, AlertCircle, PlugZap, WifiOff } from 'lucide-react
 import { useOfflineStore } from '../../stores/offlineStore'
 import { useToastStore } from '../../stores/toastStore'
 import { syncOfflineQueue, syncModuleQueue } from '../../services/offlineSync'
-import { syncSurtidoPendingQueue } from '../../../modules/Surtido/services/surtidoSync'
+import { syncSurtidoPendingQueue, listSessionConflicts } from '../../../modules/Surtido/services/surtidoSync'
+import SurtidoConflictNotice from './SurtidoConflictNotice'
 import { useSurtidoStore } from '../../../modules/Surtido/stores/surtidoStore'
 import { useI18nStore } from '../../stores/i18nStore'
 import PendingItemsModal from './PendingItemsModal'
@@ -51,6 +52,14 @@ export default function ConnectionBanner() {
     // meantime) and are gone from the queue for good — must never pass silently.
     if (r3.rejected > 0) {
       useToastStore.getState().error(t('connection.surtidoRejected').replace('{count}', String(r3.rejected)))
+    }
+    if (r3.conflicts > 0) {
+      const [first] = listSessionConflicts()
+      useToastStore.getState().error(
+        t('surtido.conflict.toast')
+          .replace('{order}', first?.order || '')
+          .replace('{operator}', first?.operator || t('surtido.conflict.someone'))
+      )
     }
     if (r3.degraded > 0) {
       useToastStore.getState().warning(t('surtido.validacion.pendingSyncDegraded').replace('{count}', String(r3.degraded)))
@@ -155,6 +164,7 @@ export default function ConnectionBanner() {
         </motion.div>
       )}
     </AnimatePresence>
+    <SurtidoConflictNotice />
     <PendingItemsModal isOpen={pendingOpen} onClose={() => setPendingOpen(false)} />
     </>
   )
