@@ -235,13 +235,20 @@ export default function Rastreo() {
   const totalPages = data?.meta?.totalPages || 1
   const allOrdenes = allData?.data || []
 
+  const resolveDeliveryDate = useCallback((o) => {
+    const wmsMatch = o.outbound_order_no
+      ? wmsOutboundByOrderNo.get(normalizeCodeFast(o.outbound_order_no))
+      : null
+    return parseStoredDate(o.outbound_delivery_at || wmsMatch?.outboundTime || wmsMatch?.expectedTime)
+  }, [wmsOutboundByOrderNo])
+
   const [deliverySortDir, setDeliverySortDir] = useState(null)
   const toggleDeliverySort = () => setDeliverySortDir(prev => (prev === 'asc' ? 'desc' : 'asc'))
 
   const displayedOrdenes = useMemo(() => {
     if (!deliverySortDir) return ordenes
     const getTime = (o) => {
-      const ts = parseStoredDate(o.outbound_delivery_at)?.getTime()
+      const ts = resolveDeliveryDate(o)?.getTime()
       return ts ?? null
     }
     return [...ordenes].sort((a, b) => {
@@ -252,7 +259,7 @@ export default function Rastreo() {
       if (tb === null) return -1
       return deliverySortDir === 'asc' ? ta - tb : tb - ta
     })
-  }, [ordenes, deliverySortDir])
+  }, [ordenes, deliverySortDir, resolveDeliveryDate])
 
   // Reset page when filters change
   const setFilter = useCallback((setter) => (val) => { setter(val); setPage(1); setSelected(new Set()) }, [])
@@ -722,12 +729,7 @@ export default function Rastreo() {
                       {/* Fecha entrega de la orden de salida */}
                       <td className="table-cell w-[112px]">
                         {(() => {
-                          const wmsMatch = o.outbound_order_no
-                            ? wmsOutboundByOrderNo.get(normalizeCodeFast(o.outbound_order_no))
-                            : null
-                          const deliveryDate = parseStoredDate(
-                            o.outbound_delivery_at || wmsMatch?.outboundTime || wmsMatch?.expectedTime
-                          )
+                          const deliveryDate = resolveDeliveryDate(o)
                           if (!deliveryDate) return <span className="text-xs text-warm-300">—</span>
                           return (
                             <div className="leading-tight">
