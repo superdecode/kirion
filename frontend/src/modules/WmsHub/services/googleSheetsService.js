@@ -810,6 +810,51 @@ export async function createOutboundImportLookup() {
   return (orderNo) => getOutboundDetail(orderNo, orders)
 }
 
+// The outbound sheet is tens of MB, so the proxy can never hand it over whole. When an
+// order is not in the cached slice, ask the backend to scan the sheet and return only
+// that order's rows (same CSV shape, so the normal parser/mapper applies).
+async function fetchOutboundOrderRows(code) {
+  const urls = await loadSheetUrls()
+  if (!urls.outbound) {
+    const err = new Error(`URL de hoja no configurada: outbound`)
+    err.code = 'SHEET_NOT_CONFIGURED'
+    throw err
+  }
+  const res = await api.get('/wmshub/proxy/sheet/order', {
+    params: { url: urls.outbound, code },
+    timeout: 35000,
+    responseType: 'text',
+  })
+  const text = typeof res.data === 'string' ? res.data : ''
+  const rows = parseCSV(text)
+  if (rows.length === 0) return []
+  const [headerRow, ...dataRows] = rows
+  const map = buildHeaderMap(headerRow, OUTBOUND_ALIASES)
+  return dataRows.map(row => mapRowToOutbound(row, map)).filter(r => r.outboundOrderNo)
+}
+
+function pickOrderRows(mappedRows, normOrderNo) {
+  const direct = mappedRows.filter(r => normalizeCodeFast(r.outboundOrderNo || '') === normOrderNo)
+  if (direct.length > 0 || !normOrderNo) return { rows: direct, matchedOrderNo: null }
+  const matched = mappedRows.find(r =>
+    normalizeCodeFast(r.logisticsTrackNo || '') === normOrderNo ||
+    normalizeCodeFast(r.thirdOrderNo || '') === normOrderNo ||
+    normalizeCodeFast(r.customizeCode || '') === normOrderNo
+  )
+  return { rows: [], matchedOrderNo: matched?.outboundOrderNo ? normalizeCodeFast(matched.outboundOrderNo) : null }
+}
+
+async function lookupOrderOnServer(orderNo) {
+  const normOrderNo = normalizeCodeFast(orderNo || '')
+  if (!normOrderNo) return []
+  const first = pickOrderRows(await fetchOutboundOrderRows(normOrderNo), normOrderNo)
+  if (first.rows.length > 0) return first.rows
+  if (!first.matchedOrderNo) return []
+  // Matched through tracking/reference/box code: fetch every row of the real order.
+  const second = await fetchOutboundOrderRows(first.matchedOrderNo)
+  return second.filter(r => normalizeCodeFast(r.outboundOrderNo || '') === first.matchedOrderNo)
+}
+
 export async function getOutboundDetail(orderNo, completeOrders) {
   if (completeOrders) return outboundDetailResponse(completeOrders.get(orderNo) ?? [], false)
   async function findRows(forceRefresh = false) {
@@ -841,6 +886,20 @@ export async function getOutboundDetail(orderNo, completeOrders) {
   }
 
   let orderRows = await findRows(false)
+
+  // Cache is only a slice (or empty for this order): ask the backend to scan the full sheet
+  // and return just this order. The 60 MB full download cannot get through the proxy.
+  let lookupError = null
+  if (getCacheStatus('outbound').partial) {
+    try {
+      const serverRows = await lookupOrderOnServer(orderNo)
+      if (serverRows.length > 0) return outboundDetailResponse(serverRows, false)
+      return outboundDetailResponse([], false)
+    } catch (err) {
+      lookupError = err
+    }
+  }
+
   // Whenever the cache is only the partial (fast) slice, we cannot trust that
   // every box row of a found order is present. A truncated packageList makes
   // detail validation reject boxes that legitimately belong to the order
@@ -864,6 +923,12 @@ export async function getOutboundDetail(orderNo, completeOrders) {
     if (!confirmedComplete && attempt < 2) await new Promise(resolve => setTimeout(resolve, 800 * (attempt + 1)))
   }
 
+  if (orderRows.length === 0 && lookupError && !confirmedComplete) {
+    const next = new Error('No se pudo consultar la hoja de salidas')
+    next.code = 'SHEET_LOOKUP_FAILED'
+    next.cause = lookupError
+    throw next
+  }
   return outboundDetailResponse(orderRows, !confirmedComplete)
 }
 

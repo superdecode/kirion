@@ -121,8 +121,10 @@ export default function NuevaOrdenRastreoModal({ isOpen, onClose, usuarios = [],
         .map(getOrderBoxKey)
         .filter(Boolean))
       setSelectedBoxes(allCodes)
-    } catch {
-      setError('Error al cargar la orden')
+    } catch (err) {
+      setError(err?.code === 'SHEET_LOOKUP_FAILED'
+        ? 'No se pudo consultar la hoja de salidas. Reintenta en unos segundos; la orden puede existir.'
+        : 'Error al cargar la orden')
     } finally {
       setLoadingDetail(false)
     }

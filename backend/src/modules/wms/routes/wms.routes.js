@@ -10,6 +10,7 @@ import {
   compactCanonicalCode, normalizeExpectedBoxes, matchExpectedBox,
   normalizeOptionalText, parsePositiveInt,
 } from '../utils/pickBoxes.js'
+import { filterCsvStreamByCode, normalizeLookupCode } from '../utils/sheetOrderFilter.js'
 import { parseScannedAt } from '../utils/scannedAt.js'
 import { runSurtidoSessionCreation } from '../utils/surtidoWriteLock.js'
 import { SURTIDO_COUNT_QUERY } from '../utils/surtidoLimits.js'
@@ -44,6 +45,8 @@ const WMS_PREWARM_SHEETS = process.env.WMS_PREWARM_SHEETS === 'true'
 // billing and, under concurrent load, delays unrelated requests on the same instance.
 // A short timeout fails fast into the stale-cache fallback below instead.
 const CSV_FETCH_TIMEOUT_MS = parseInt(process.env.CSV_FETCH_TIMEOUT_MS, 10) || 9000
+// The single-order lookup streams the whole sheet (tens of MB), so it needs more room.
+const ORDER_LOOKUP_TIMEOUT_MS = parseInt(process.env.ORDER_LOOKUP_TIMEOUT_MS, 10) || 25000
 
 function getLastNRows(text, n) {
   if (!n || n <= 0) return text
@@ -600,19 +603,63 @@ router.post('/config/sheets',
 
 // GET /api/wmshub/proxy/sheet?url=&limit=N — CORS proxy with server-side cache
 // limit=0 (or omitted) returns all rows; limit=N returns header + last N data rows.
+const SHEET_PROXY_PERMISSIONS = [
+  { modulePath: 'sistema.wms', action: 'ver' },
+  { modulePath: 'surtido.ordenes', action: 'ver' },
+  { modulePath: 'surtido.validacion', action: 'ver' },
+  { modulePath: 'surtido.registros', action: 'ver' },
+  { modulePath: 'inventario.escaneo', action: 'ver' },
+  // Record importers read the stock to classify rows.
+  { modulePath: 'inventario.registros', action: 'eliminar' },
+  { modulePath: 'despacho.folios', action: 'ver' },
+  { modulePath: 'despacho.ordenes', action: 'ver' },
+]
+
+// Una sola orden de salida: filtra la hoja completa en el servidor (streaming) y devuelve
+// solo sus filas. La hoja de salidas pesa decenas de MB: no cabe en el cache del proxy ni
+// en el limite de respuesta de la funcion, asi que /proxy/sheet nunca la entrega completa.
+router.get('/proxy/sheet/order',
+  authenticateToken, loadFullUser,
+  requireAnyPermission([...SHEET_PROXY_PERMISSIONS, { modulePath: 'inventario.rastreo', action: 'crear' }]),
+  async (req, res) => {
+    try {
+      const { url } = req.query
+      const code = normalizeLookupCode(req.query.code)
+      if (!url || !String(url).startsWith('https://docs.google.com/')) {
+        return res.status(400).json({ success: false, error: 'URL inválida: debe ser una hoja de Google' })
+      }
+      if (!code || code.length < 4 || code.length > 100) {
+        return res.status(400).json({ success: false, error: 'Código de orden inválido' })
+      }
+
+      const configRes = await req.tQuery(
+        `SELECT sheet_outbound_url FROM wms_config
+         WHERE tenant_id = $1 AND is_active = true
+         ORDER BY id DESC LIMIT 1`,
+        [req.tenantId]
+      )
+      const outboundUrl = String(configRes.rows[0]?.sheet_outbound_url || '').trim()
+      if (!outboundUrl || outboundUrl !== String(url).trim()) {
+        return res.status(403).json({ success: false, error: 'URL no autorizada para este tenant' })
+      }
+
+      const upstream = await fetch(outboundUrl, {
+        headers: { Accept: 'text/csv,text/plain' },
+        signal: AbortSignal.timeout(ORDER_LOOKUP_TIMEOUT_MS),
+      })
+      if (!upstream.ok || !upstream.body) throw new Error(`HTTP ${upstream.status}`)
+      const csv = await filterCsvStreamByCode(upstream.body, code)
+      res.set('Content-Type', 'text/plain; charset=utf-8').send(csv)
+    } catch (err) {
+      console.error('GET wmshub/proxy/sheet/order error:', err.message)
+      res.status(502).json({ success: false, error: 'No se pudo consultar la hoja de cálculo' })
+    }
+  }
+)
+
 router.get('/proxy/sheet',
   authenticateToken, loadFullUser,
-  requireAnyPermission([
-    { modulePath: 'sistema.wms', action: 'ver' },
-    { modulePath: 'surtido.ordenes', action: 'ver' },
-    { modulePath: 'surtido.validacion', action: 'ver' },
-    { modulePath: 'surtido.registros', action: 'ver' },
-    { modulePath: 'inventario.escaneo', action: 'ver' },
-    // Record importers read the stock to classify rows.
-    { modulePath: 'inventario.registros', action: 'eliminar' },
-    { modulePath: 'despacho.folios', action: 'ver' },
-    { modulePath: 'despacho.ordenes', action: 'ver' },
-  ]),
+  requireAnyPermission(SHEET_PROXY_PERMISSIONS),
   async (req, res) => {
     try {
       const { url, limit } = req.query
