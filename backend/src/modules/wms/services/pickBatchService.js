@@ -4,6 +4,7 @@ import {
   normalizeOptionalText, parsePositiveInt,
 } from '../utils/pickBoxes.js'
 import { upsertOrderTrackingSnapshot } from '../utils/orderTracking.js'
+import { sessionUbicacionSummarySql } from '../utils/ubicacionSummary.js'
 
 /**
  * Confirmación de una validación de surtido por lote.
@@ -395,7 +396,8 @@ export async function commitBatch(req, body) {
 
       await client.query(
         `UPDATE pick_sessions
-         SET total_scanned = $1, status = $2, completed_at = now(), updated_at = now()
+         SET total_scanned = $1, status = $2, completed_at = now(), updated_at = now(),
+             ubicacion_nota = COALESCE(${sessionUbicacionSummarySql('$3', '$4')}, ubicacion_nota)
          WHERE id = $3 AND tenant_id = $4`,
         [totalScanned, finalStatus, session.id, tenantId]
       )

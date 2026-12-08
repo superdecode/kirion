@@ -25,6 +25,7 @@ import { useAutoSync } from '../hooks/useAutoSync'
 import ModuleLimitBanner from '../../../core/components/common/ModuleLimitBanner'
 import { useModuleUsage } from '../../../core/hooks/useModuleUsage'
 import { useBoxStock } from '../hooks/useBoxStock'
+import { isStockIndexReady } from '../utils/boxStockMap'
 import { findCodeInInventory } from '../../Shared/Wms/findCodeInInventory'
 import { generateCodeVariations } from '../../Shared/Wms/normalizeCode'
 import { classifyItem, resolveSwap } from '../utils/classify'
@@ -2216,7 +2217,14 @@ export default function Escaneo() {
     if (scanLockRef.current) return
     scanLockRef.current = true
     try {
-      const inv = inventorySnapshot instanceof Map ? inventorySnapshot : new Map()
+      if (!isStockIndexReady(inventorySnapshot)) {
+        // Without the stock every code would be saved as NO WMS, which is wrong data.
+        toast.error(t('inventario.escaneo.stock_not_loaded'))
+        playSound('error')
+        boxStockQuery.refetch()
+        return
+      }
+      const inv = inventorySnapshot
       const { code, item } = findCodeInInventory(rawCode, inv)
       // Composite barcode labels are sometimes scanned field-by-field by the reader;
       // fragments with no product code (e.g. a lone "container_type" field) normalize

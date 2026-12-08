@@ -28,3 +28,15 @@ export function buildBoxStockMap(records) {
   }
   return map
 }
+
+/**
+ * True when the stock index can classify scans. A Map is not JSON-serializable, so
+ * after a reload the persisted store holds `{}` until the stock is loaded again;
+ * classifying against that would mark every code as NO WMS.
+ *
+ * @param {unknown} snapshot
+ * @returns {boolean}
+ */
+export function isStockIndexReady(snapshot) {
+  return snapshot instanceof Map && snapshot.size > 0
+}

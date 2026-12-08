@@ -4317,6 +4317,7 @@ export default {
     'inventario.escaneo.sendPallet': 'Enviar Tarima',
     'inventario.escaneo.locationCodePlaceholder': 'UB-XXX',
     'inventario.escaneo.refreshingInventory': 'Actualizando inventario...',
+    'inventario.escaneo.stock_not_loaded': 'El inventario WMS aún no está cargado: no se registró el código. Conéctate y pulsa Actualizar, o espera a que cargue la copia guardada.',
     'inventario.escaneo.inventoryUpdated': 'Inventario actualizado',
     'inventario.escaneo.inventoryRefreshError': 'Error al actualizar',
     'inventario.escaneo.offlineBanner': 'Sin conexión — escaneos guardados localmente.',

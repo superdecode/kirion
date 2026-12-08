@@ -3,6 +3,7 @@ import { checkModuleLimitForUpdate } from '../../middleware/usageGuard.js'
 import { checkBoxes, effectiveExpectedBoxes } from './surtidoImportChecks.js'
 import { lockOrderSession, readBoxCounts, sessionState } from './surtidoImportData.js'
 import { upsertOrderTrackingSnapshot } from './orderTracking.js'
+import { sessionUbicacionSummarySql } from './ubicacionSummary.js'
 import { SURTIDO_COUNT_QUERY } from './surtidoLimits.js'
 
 export async function createSurtidoBatch(client, { tenantId, fileName, totalRows, importedBy }) {
@@ -80,12 +81,7 @@ async function refreshTotals(client, sessionId, tenantId, record) {
      WHERE id = $1 AND tenant_id = $2`, [sessionId, tenantId],
   )
   await client.query(
-    `UPDATE pick_sessions s SET ubicacion_nota = dominant.ubicacion_nota
-     FROM (SELECT ubicacion_nota FROM pick_events
-           WHERE session_id = $1 AND tenant_id = $2 AND scan_result = 'ok'
-             AND NULLIF(TRIM(ubicacion_nota), '') IS NOT NULL
-           GROUP BY ubicacion_nota
-           ORDER BY COUNT(*) DESC, MIN(scanned_at) ASC NULLS LAST, ubicacion_nota ASC LIMIT 1) dominant
+    `UPDATE pick_sessions s SET ubicacion_nota = COALESCE(${sessionUbicacionSummarySql('$1', '$2')}, s.ubicacion_nota)
      WHERE s.id = $1 AND s.tenant_id = $2`, [sessionId, tenantId],
   )
   const { rows: [session] } = await client.query(

@@ -196,6 +196,12 @@ export const useInventarioStore = create(
         return { ok, blocked, nowms, total: ok + blocked + nowms }
       },
     }),
-    { name: 'kirion-inventario' }
+    {
+      name: 'kirion-inventario',
+      // The stock index is a Map: JSON turns it into `{}`. It is rebuilt from the
+      // stored stock snapshot on every load, so it is never persisted.
+      partialize: ({ inventorySnapshot, ...rest }) => rest,
+      merge: (persisted, current) => ({ ...current, ...persisted, inventorySnapshot: current.inventorySnapshot }),
+    }
   )
 )

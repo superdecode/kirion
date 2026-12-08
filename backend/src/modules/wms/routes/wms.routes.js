@@ -23,6 +23,7 @@ import {
   prepareInventoryScanRows, insertInventoryScanRows, recordInventoryContribution,
 } from '../utils/inventorySession.js'
 import { buildInventorySessionFilters } from '../utils/inventorySessionFilters.js'
+import { sessionUbicacionSummarySql, ORDER_UBICACION_AGGREGATE_SQL } from '../utils/ubicacionSummary.js'
 
 
 const router = Router()
@@ -261,7 +262,7 @@ function buildPickSessionsStatsSubquery(sessionColumns, includeSessionCount = fa
   aggregates.push(sessionColumns.has('logistics_channel') ? 'MAX(logistics_channel) as logistics_channel' : 'NULL::text as logistics_channel')
   aggregates.push(sessionColumns.has('outbound_delivery_at') ? 'MAX(outbound_delivery_at) as outbound_delivery_at' : 'NULL::text as outbound_delivery_at')
   aggregates.push(sessionColumns.has('total_expected') ? 'MAX(COALESCE(total_expected, 0)) as outbound_box_count' : '0::bigint as outbound_box_count')
-  aggregates.push(sessionColumns.has('ubicacion_nota') ? 'MAX(ubicacion_nota) as ubicacion_nota' : 'NULL::text as ubicacion_nota')
+  aggregates.push(sessionColumns.has('ubicacion_nota') ? `${ORDER_UBICACION_AGGREGATE_SQL} as ubicacion_nota` : 'NULL::text as ubicacion_nota')
   aggregates.push(sessionColumns.has('started_at') ? 'MIN(started_at) as first_session_at' : 'NULL as first_session_at')
   aggregates.push(sessionColumns.has('updated_at') ? 'MAX(updated_at) as last_session_at' : sessionColumns.has('completed_at') ? 'MAX(completed_at) as last_session_at' : 'NULL as last_session_at')
   return `
@@ -317,17 +318,7 @@ async function refreshPickSessionTotals(req, sessionId, run = (sql, params) => r
            WHERE session_id = $1
              AND scan_result = 'ok'
          ), 0),
-         ubicacion_nota = COALESCE((
-           SELECT ubicacion_nota
-           FROM pick_events
-           WHERE session_id = $1
-             AND tenant_id = $2
-             AND scan_result = 'ok'
-             AND NULLIF(TRIM(ubicacion_nota), '') IS NOT NULL
-           GROUP BY ubicacion_nota
-           ORDER BY COUNT(*) DESC, MIN(scanned_at) ASC NULLS LAST, ubicacion_nota ASC
-           LIMIT 1
-         ), s.ubicacion_nota),
+         ubicacion_nota = COALESCE(${sessionUbicacionSummarySql('$1', '$2')}, s.ubicacion_nota),
          updated_at = now()
      WHERE s.id = $1 AND s.tenant_id = $2
      RETURNING s.id, s.outbound_order_no, s.third_order_no, s.status, s.total_expected, s.total_scanned`,

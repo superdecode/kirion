@@ -4413,6 +4413,7 @@ export default {
     'inventario.escaneo.sendPallet': '发送托盘',
     'inventario.escaneo.locationCodePlaceholder': 'UB-XXX',
     'inventario.escaneo.refreshingInventory': '正在更新库存...',
+    'inventario.escaneo.stock_not_loaded': 'WMS 库存尚未加载，未记录该条码。请联网并点击刷新，或等待已保存的副本加载。',
     'inventario.escaneo.inventoryUpdated': '库存已更新',
     'inventario.escaneo.inventoryRefreshError': '更新时出错',
     'inventario.escaneo.offlineBanner': '离线中 — 扫描已保存在本地。',
