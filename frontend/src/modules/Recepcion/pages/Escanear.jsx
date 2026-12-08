@@ -11,6 +11,7 @@ import RecepcionQuickSearch from '../components/RecepcionQuickSearch'
 import { useI18nStore } from '../../../core/stores/i18nStore'
 import { listOrders, searchByCode } from '../services/recepcionService'
 import { useRecepcionEscanearStore } from '../stores/recepcionEscanearStore'
+import { useQueuedBoxes, useRefreshWhenQueueDrains } from '../hooks/useQueuedRecepcion'
 import ValidacionRecepcion from './ValidacionRecepcion'
 
 /* ─── Helpers ─────────────────────────────────────────────── */
@@ -30,9 +31,10 @@ const ESTADO_META = {
 
 /* ─── Order result card ────────────────────────────────────── */
 function OrderCard({ order, onOpen, alreadyOpen, t }) {
+  const queuedBoxes = useQueuedBoxes(order.id)
   const estadoCls = ESTADO_META[order.estado] ?? ESTADO_META.pendiente_validacion
   const total = Number(order.total_cajas || 0)
-  const validated = Number(order.cajas_registradas || order.cajas_validadas || 0)
+  const validated = Number(order.cajas_registradas || order.cajas_validadas || 0) + queuedBoxes
   const pct = total > 0 ? Math.min(100, Math.round((validated / total) * 100)) : 0
 
   return (
@@ -313,6 +315,7 @@ function MobileSessionPicker({ tabs, activeTabId, onSelect, onClose, onCloseTab,
 const INACTIVITY_MS = 30 * 60 * 1000
 
 export default function EscanearRecepcion() {
+  useRefreshWhenQueueDrains()
   // Old per-order snapshots (48 h) are pruned once per mount; failures are irrelevant.
   useEffect(() => { pruneOrderSnapshots().catch(() => {}) }, [])
   const { t } = useI18nStore()

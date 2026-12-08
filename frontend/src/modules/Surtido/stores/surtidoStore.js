@@ -11,6 +11,7 @@ export const useSurtidoStore = create(
       obcTotals: {},        // { [obc]: { expected, scanned } }
       history: [],          // [{ code, result, ts, obc }]
       pendingSync: [],
+      orderProgress: {},    // { [obc]: { scanned, expected } } local progress not yet on the server
       sessionRemaps: {},
       lastSyncAt: null,
 
@@ -55,6 +56,14 @@ export const useSurtidoStore = create(
         pendingSync: s.pendingSync.filter(e => !keys.includes(e.key)),
         lastSyncAt: new Date().toISOString(),
       })),
+
+      setOrderProgress: (obc, progress) => set(s => {
+        const current = s.orderProgress[obc]
+        if (current && current.scanned === progress.scanned && current.expected === progress.expected) return s
+        return { orderProgress: { ...s.orderProgress, [obc]: progress } }
+      }),
+
+      clearOrderProgress: () => set({ orderProgress: {} }),
 
       getBdCodesSet: () => new Set(get().bdCodes),
     }),

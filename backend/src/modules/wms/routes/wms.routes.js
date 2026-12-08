@@ -306,65 +306,41 @@ async function assertSessionOwnership(req, sessionId) {
   return session
 }
 
-async function refreshPickSessionTotals(req, sessionId) {
-  await req.tQuery(
+async function refreshPickSessionTotals(req, sessionId, run = (sql, params) => req.tQuery(sql, params)) {
+  // One statement instead of three updates plus a re-select: each req.tQuery is its
+  // own tenant transaction, so every extra statement cost several round trips per scan.
+  const refreshed = await run(
     `UPDATE pick_sessions s
-     SET total_scanned = COALESCE(stats.total_scanned, 0),
+     SET total_scanned = COALESCE((
+           SELECT SUM(COALESCE(quantity, 1))
+           FROM pick_events
+           WHERE session_id = $1
+             AND scan_result = 'ok'
+         ), 0),
+         ubicacion_nota = COALESCE((
+           SELECT ubicacion_nota
+           FROM pick_events
+           WHERE session_id = $1
+             AND tenant_id = $2
+             AND scan_result = 'ok'
+             AND NULLIF(TRIM(ubicacion_nota), '') IS NOT NULL
+           GROUP BY ubicacion_nota
+           ORDER BY COUNT(*) DESC, MIN(scanned_at) ASC NULLS LAST, ubicacion_nota ASC
+           LIMIT 1
+         ), s.ubicacion_nota),
          updated_at = now()
-     FROM (
-       SELECT session_id,
-              COALESCE(SUM(COALESCE(quantity, 1)), 0) AS total_scanned
-       FROM pick_events
-       WHERE session_id = $1
-         AND scan_result = 'ok'
-       GROUP BY session_id
-     ) stats
-     WHERE s.id = $1 AND s.tenant_id = $2`,
+     WHERE s.id = $1 AND s.tenant_id = $2
+     RETURNING s.id, s.outbound_order_no, s.third_order_no, s.status, s.total_expected, s.total_scanned`,
     [sessionId, req.tenantId]
   )
-  await req.tQuery(
-    `UPDATE pick_sessions
-     SET total_scanned = 0, updated_at = now()
-     WHERE id = $1
-       AND tenant_id = $2
-       AND NOT EXISTS (SELECT 1 FROM pick_events WHERE session_id = $1 AND scan_result = 'ok')`,
-    [sessionId, req.tenantId]
-  )
-
-  await req.tQuery(
-    `UPDATE pick_sessions s
-     SET ubicacion_nota = dominant.ubicacion_nota,
-         updated_at = now()
-     FROM (
-       SELECT ubicacion_nota
-       FROM pick_events
-       WHERE session_id = $1
-         AND tenant_id = $2
-         AND scan_result = 'ok'
-         AND NULLIF(TRIM(ubicacion_nota), '') IS NOT NULL
-       GROUP BY ubicacion_nota
-       ORDER BY COUNT(*) DESC, MIN(scanned_at) ASC NULLS LAST, ubicacion_nota ASC
-       LIMIT 1
-     ) dominant
-     WHERE s.id = $1
-       AND s.tenant_id = $2`,
-    [sessionId, req.tenantId]
-  )
-
-  const sessionRes = await req.tQuery(
-    `SELECT id, outbound_order_no, third_order_no, status, total_expected, total_scanned
-     FROM pick_sessions
-     WHERE id = $1 AND tenant_id = $2`,
-    [sessionId, req.tenantId]
-  )
-  const session = sessionRes.rows[0]
+  const session = refreshed.rows[0]
   if (!session) return
 
   const expected = parsePositiveInt(session.total_expected, 0)
   const scanned = parsePositiveInt(session.total_scanned, 0)
   if (session.status !== 'open' || expected <= 0 || scanned < expected) return
 
-  const completedRes = await req.tQuery(
+  const completedRes = await run(
     `UPDATE pick_sessions
      SET status = 'complete',
          completed_at = COALESCE(completed_at, now()),
@@ -379,7 +355,7 @@ async function refreshPickSessionTotals(req, sessionId) {
   if (!completedSession?.outbound_order_no) return
 
   const userNombre = req.fullUser?.nombre_completo || req.user?.email || String(req.user?.id || '')
-  await req.tQuery(
+  await run(
     `INSERT INTO pick_order_tracking
        (tenant_id, outbound_order_no, third_order_no, status, validation_completed_at, validated_by)
      VALUES ($1, $2, $3, 'complete', now(), $4)
@@ -1440,104 +1416,109 @@ router.post('/scan-event',
         return res.status(400).json({ success: false, error: 'Resultado de escaneo inválido' })
       }
 
-      const sessionCheck = await req.tQuery(
-        'SELECT id, operator_id, outbound_order_no, expected_boxes, status FROM pick_sessions WHERE id = $1 AND tenant_id = $2',
-        [session_id, req.tenantId]
-      )
-      if (sessionCheck.rows.length === 0) {
-        return res.status(404).json({ success: false, error: 'Sesión no encontrada' })
-      }
-      // A browser can submit the final scan immediately after its optimistic UI has
-      // requested completion. Accept a late event for an already-complete session:
-      // expected-box and duplicate validation below still prevent extra boxes, while
-      // the legitimate final request is no longer lost to a timing race.
-      if (!['open', 'complete'].includes(sessionCheck.rows[0].status)) {
-        return res.status(409).json({ success: false, error: 'La sesión ya no admite más escaneos' })
-      }
-
-      const normCode = normalizeScanCode(normalized_code || scanned_code)
-      let effectiveScanResult = scan_result
-      let serverMatchedBoxType = normalizeOptionalText(matched_box_type)
-      if (scan_result === 'ok') {
-        const expectedBoxes = normalizeExpectedBoxes(sessionCheck.rows[0].expected_boxes)
-        const expectedMatch = matchExpectedBox(expectedBoxes, normCode)
-        if (expectedMatch?.ambiguous) {
-          return res.status(422).json({
-            success: false,
-            code: 'AMBIGUOUS_BOX_CODE',
-            error: 'El código escaneado no identifica una caja única de esta orden',
-          })
-        }
-        if (!expectedMatch) {
-          return res.status(422).json({
-            success: false,
-            code: expectedBoxes.length ? 'BOX_NOT_IN_ORDER' : 'ORDER_BOX_SNAPSHOT_REQUIRED',
-            error: expectedBoxes.length
-              ? 'La caja no pertenece a esta orden de salida'
-              : 'La orden no tiene un snapshot de cajas válido; vuelve a abrirla desde Validación',
-          })
-        }
-        serverMatchedBoxType = expectedMatch.canonical
-        const existingOk = await findExistingOkEvent(
-          (sql, params) => req.tQuery(sql, params),
-          {
-            tenantId: req.tenantId,
-            sessionId: session_id,
-            normalizedCode: normCode,
-            matchedBoxType: serverMatchedBoxType,
-            scannedCode: scanned_code,
-          }
+      const outcome = await req.tTransaction(async (client) => {
+        const run = (sql, params) => client.query(sql, params)
+        const reply = (status, payload) => ({ status, body: payload })
+        const sessionCheck = await run(
+          // FOR UPDATE serializes scans of one session: two near-simultaneous scans of the
+          // same box can no longer both pass the duplicate check below.
+          'SELECT id, operator_id, outbound_order_no, expected_boxes, status FROM pick_sessions WHERE id = $1 AND tenant_id = $2 FOR UPDATE',
+          [session_id, req.tenantId]
         )
-        const allowedCount = parsePositiveInt(expectedMatch.quantity, 1)
-        const existingCount = Number(existingOk?.existing_count ?? 0)
-        if (existingCount >= allowedCount) effectiveScanResult = 'duplicate'
-      }
-      const result = await req.tQuery(
-        `INSERT INTO pick_events
-           (session_id, tenant_id, scanned_code, normalized_code, matched_sku, matched_box_type, scan_result, quantity,
-            input_method, manual_reason_id, manual_reason_label, manual_notes, ubicacion_nota, operator_id, scanned_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, COALESCE($15::timestamptz, now()))
-         RETURNING *`,
-        [
-          session_id,
-          req.tenantId,
-          String(scanned_code).trim(),
-          normCode,
-          normalizeOptionalText(matched_sku),
-          serverMatchedBoxType,
-          effectiveScanResult,
-          parsePositiveInt(quantity, 1),
-          input_method || 'scanner',
-          manual_reason_id || null,
-          normalizeOptionalText(manual_reason_label),
-          normalizeOptionalText(manual_notes),
-          normalizeOptionalText(ubicacion_nota),
-          req.fullUser?.id || null,
-          parseScannedAt(scanned_at),
-        ]
-      )
+        if (sessionCheck.rows.length === 0) {
+          return reply(404, { success: false, error: 'Sesión no encontrada' })
+        }
+        // A browser can submit the final scan immediately after its optimistic UI has
+        // requested completion. Accept a late event for an already-complete session:
+        // expected-box and duplicate validation below still prevent extra boxes, while
+        // the legitimate final request is no longer lost to a timing race.
+        if (!['open', 'complete'].includes(sessionCheck.rows[0].status)) {
+          return reply(409, { success: false, error: 'La sesión ya no admite más escaneos' })
+        }
 
-      await refreshPickSessionTotals(req, session_id)
+        const normCode = normalizeScanCode(normalized_code || scanned_code)
+        let effectiveScanResult = scan_result
+        let serverMatchedBoxType = normalizeOptionalText(matched_box_type)
+        if (scan_result === 'ok') {
+          const expectedBoxes = normalizeExpectedBoxes(sessionCheck.rows[0].expected_boxes)
+          const expectedMatch = matchExpectedBox(expectedBoxes, normCode)
+          if (expectedMatch?.ambiguous) {
+            return reply(422, {
+              success: false,
+              code: 'AMBIGUOUS_BOX_CODE',
+              error: 'El código escaneado no identifica una caja única de esta orden',
+            })
+          }
+          if (!expectedMatch) {
+            return reply(422, {
+              success: false,
+              code: expectedBoxes.length ? 'BOX_NOT_IN_ORDER' : 'ORDER_BOX_SNAPSHOT_REQUIRED',
+              error: expectedBoxes.length
+                ? 'La caja no pertenece a esta orden de salida'
+                : 'La orden no tiene un snapshot de cajas válido; vuelve a abrirla desde Validación',
+            })
+          }
+          serverMatchedBoxType = expectedMatch.canonical
+          const existingOk = await findExistingOkEvent(
+            run,
+            {
+              tenantId: req.tenantId,
+              sessionId: session_id,
+              normalizedCode: normCode,
+              matchedBoxType: serverMatchedBoxType,
+              scannedCode: scanned_code,
+            }
+          )
+          const allowedCount = parsePositiveInt(expectedMatch.quantity, 1)
+          const existingCount = Number(existingOk?.existing_count ?? 0)
+          if (existingCount >= allowedCount) effectiveScanResult = 'duplicate'
+        }
+        const result = await run(
+          `INSERT INTO pick_events
+             (session_id, tenant_id, scanned_code, normalized_code, matched_sku, matched_box_type, scan_result, quantity,
+              input_method, manual_reason_id, manual_reason_label, manual_notes, ubicacion_nota, operator_id, scanned_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, COALESCE($15::timestamptz, now()))
+           RETURNING *`,
+          [
+            session_id,
+            req.tenantId,
+            String(scanned_code).trim(),
+            normCode,
+            normalizeOptionalText(matched_sku),
+            serverMatchedBoxType,
+            effectiveScanResult,
+            parsePositiveInt(quantity, 1),
+            input_method || 'scanner',
+            manual_reason_id || null,
+            normalizeOptionalText(manual_reason_label),
+            normalizeOptionalText(manual_notes),
+            normalizeOptionalText(ubicacion_nota),
+            req.fullUser?.id || null,
+            parseScannedAt(scanned_at),
+          ]
+        )
 
-      if (effectiveScanResult === 'ok') {
-        const obc = sessionCheck.rows[0].outbound_order_no
-        if (obc && normCode) {
-          const updatedBy = req.user.email || String(req.user.id)
-          const codeVariants = new Set([normCode])
-          if (normCode.includes('-')) codeVariants.add(normCode.replace(/-/g, '/'))
-          if (normCode.includes('/')) codeVariants.add(normCode.replace(/\//g, '-'))
-          for (const variant of codeVariants) {
-            await req.tQuery(
+        await refreshPickSessionTotals(req, session_id, run)
+
+        if (effectiveScanResult === 'ok') {
+          const obc = sessionCheck.rows[0].outbound_order_no
+          if (obc && normCode) {
+            const updatedBy = req.user.email || String(req.user.id)
+            const codeVariants = new Set([normCode])
+            if (normCode.includes('-')) codeVariants.add(normCode.replace(/-/g, '/'))
+            if (normCode.includes('/')) codeVariants.add(normCode.replace(/\//g, '-'))
+            await run(
               `INSERT INTO pick_box_status (tenant_id, outbound_order_no, box_code, estado, updated_by)
-               VALUES ($1, $2, $3, 'validada', $4)
+               SELECT $1, $2, variant, 'validada', $4 FROM unnest($3::text[]) AS variant
                ON CONFLICT (tenant_id, outbound_order_no, box_code) DO NOTHING`,
-              [req.tenantId, obc, variant, updatedBy]
+              [req.tenantId, obc, [...codeVariants], updatedBy]
             )
           }
         }
-      }
 
-      res.status(201).json({ success: true, data: result.rows[0] })
+        return reply(201, { success: true, data: result.rows[0] })
+      })
+      res.status(outcome.status).json(outcome.body)
     } catch (err) {
       console.error('POST wmshub/scan-event error:', err.message)
       res.status(500).json({ success: false, error: 'Error registrando evento de escaneo' })

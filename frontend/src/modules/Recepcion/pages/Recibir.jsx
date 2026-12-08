@@ -1,4 +1,5 @@
 import { useState, useMemo, useCallback, useRef, memo } from 'react'
+import { useQueuedBoxCounts, useRefreshWhenQueueDrains } from '../hooks/useQueuedRecepcion'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -208,7 +209,7 @@ const DesktopOrdersPanel = memo(function DesktopOrdersPanel({
                     <td className="group px-3 py-2.5 font-mono text-xs text-warm-600"><CopyCell value={order.tracking_no} muted /></td>
                     <td className="group px-3 py-2.5 text-xs text-warm-600"><CopyCell value={order.reference_no} muted /></td>
                     <td className="px-3 py-2.5 text-right text-xs font-medium text-warm-700">{order.total_cajas}</td>
-                    <td className="px-3 py-2.5 text-right text-xs font-medium text-success-700">{order.cajas_registradas ?? order.cajas_validadas}</td>
+                    <td className="px-3 py-2.5 text-right text-xs font-medium text-success-700">{(Number(order.cajas_registradas ?? order.cajas_validadas) || 0) + (queuedBoxes[String(order.id)] || 0)}</td>
                     <td className="px-3 py-2.5"><EstadoBadge estado={order.estado} t={t} /></td>
                     <td className="px-3 py-2.5 text-right" onClick={e => e.stopPropagation()}>
                       <div className="flex items-center gap-1 justify-end">
@@ -266,6 +267,8 @@ const DesktopOrdersPanel = memo(function DesktopOrdersPanel({
 })
 
 export default function Recibir() {
+  const queuedBoxes = useQueuedBoxCounts()
+  useRefreshWhenQueueDrains()
   const navigate = useNavigate()
   const qc = useQueryClient()
   const { hasPermission, getPermissionLevel, isAuthenticated } = useAuthStore()

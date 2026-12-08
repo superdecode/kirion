@@ -5,6 +5,7 @@ import jwt from 'jsonwebtoken'
 import env from '../../config/env.js'
 import { isDatabaseUnavailableError, query, tenantQuery } from '../../config/database.js'
 import { authenticateToken, auditLog } from '../../shared/middleware/auth.js'
+import { forgetAuthEntries } from '../../shared/middleware/authCache.js'
 import { normalizeLevel } from '../../shared/middleware/permissions.js'
 import { ALL_MODULE_CODES } from '../../shared/constants/moduleCatalog.js'
 
@@ -539,6 +540,7 @@ router.put('/tour-complete', authenticateToken, async (req, res) => {
 router.post('/logout', authenticateToken, async (req, res) => {
   try {
     // Blacklist the token if it has a JTI
+    forgetAuthEntries({ jti: req.user.jti, userId: req.user.id, tenantId: req.user.tenant_id })
     if (req.user.jti) {
       const expiresAt = new Date(req.user.exp * 1000)
       await query(

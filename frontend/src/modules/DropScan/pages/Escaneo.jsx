@@ -24,6 +24,7 @@ import {
 import { scoreTrackingCode } from '../utils/trackingValidator'
 import { buildOfflineSession, shouldStartOffline, isOfflineSessionId, applySessionRemap, saveOfflineTabs, loadOfflineTabs, dropRejectedTabs, dropRemappedTabs, canCloseOfflineTabLocally } from '../utils/offlineSession'
 import { useOfflineStore } from '../../../core/stores/offlineStore'
+import { mergePanelTarimas } from '../utils/panelTarimas'
 import { syncModuleQueue, getSyncedScanGuiaId } from '../../../core/services/offlineSync'
 import { saveGuiaPeso, isPesoQueued, startWeightDrain } from '../services/pesoClient'
 import { playSound, initAudio } from '../../Shared/Wms/playSound'
@@ -339,7 +340,7 @@ export default function Escaneo() {
   const { data: panelDetailData } = useQuery({
     queryKey: ['dropscan-tarima-detail', panelDetailId],
     queryFn: () => ds.getTarimaDetail(panelDetailId),
-    enabled: backendOnline && !!panelDetailId,
+    enabled: backendOnline && !!panelDetailId && !isOfflineSessionId(panelDetailId),
   })
 
   const restoreActiveSessions = useCallback((data) => {
@@ -659,6 +660,7 @@ export default function Escaneo() {
   }
 
   /* ── perform actual scan (after validation passes) ── */
+  const inFlightScans = useRef(new Set())
   const performActualScan = useCallback(async (tabId, code) => {
     const tab = tabs.find(t => t.tabId === tabId)
     if (!tab) return
@@ -689,6 +691,41 @@ export default function Escaneo() {
       setTimeout(() => updateTab(tabId, { flashType: null }), 500)
     }
 
+    function reportDuplicate(d) {
+      let msg = d.message
+      if (d.posicion_original) {
+        msg = d.duplicado_en === 'tarima_actual'
+          ? t('scan.alreadyScannedInPallet').replace('{pos}', d.posicion_original)
+          : t('scan.alreadyScannedInOtherPallet').replace('{pallet}', d.tarima_original).replace('{pos}', d.posicion_original)
+      }
+      if (soundEnabled) playSound('error')
+      toast.error(msg)
+      updateTab(tabId, (t) => ({
+        lastScan: { type: 'duplicate', message: msg },
+        flashType: 'error',
+        duplicadosCount: (t.duplicadosCount || 0) + 1,
+        duplicados: [{ codigo_guia: code, message: msg, tarima_original: d.tarima_original, posicion_original: d.posicion_original, duplicado_en: d.duplicado_en, timestamp: new Date() }, ...t.duplicados],
+      }))
+    }
+
+    // Instant verdict for a code already in this pallet or still being saved: no
+    // need to wait for the server round trip. The scan is still sent in the
+    // background so the server records the duplicate alert and session counter.
+    const scanKey = `${tabId}:${code}`
+    const knownGuia = tab.guias.find((g) => g.codigo_guia === code)
+    const isOnline = useOfflineStore.getState().status !== 'offline' && !isOfflineSessionId(tab.session?.id)
+    if (isOnline && (knownGuia || inFlightScans.current.has(scanKey))) {
+      reportDuplicate({
+        message: t('scan.duplicateGeneric'),
+        duplicado_en: 'tarima_actual',
+        tarima_original: tab.tarima?.codigo,
+        posicion_original: knownGuia?.posicion || null,
+      })
+      setTimeout(() => updateTab(tabId, { flashType: null }), 500)
+      ds.scanGuia(tab.session.id, code, tab.tarima?.id).catch(() => {})
+      return
+    }
+
     // A session that only exists offline always queues, even if the connection
     // came back before the sync created it on the server.
     if (useOfflineStore.getState().status === 'offline' || isOfflineSessionId(tab.session?.id)) {
@@ -698,6 +735,7 @@ export default function Escaneo() {
 
     let data = null
     let lastErr = null
+    inFlightScans.current.add(scanKey)
     for (let attempt = 0; attempt <= 2; attempt++) {
       try {
         data = await ds.scanGuia(tab.session.id, code, tab.tarima?.id)
@@ -711,6 +749,7 @@ export default function Escaneo() {
       }
     }
 
+    inFlightScans.current.delete(scanKey)
     if (lastErr) {
       const status = lastErr.response?.status
       if (!status || status >= 500) {
@@ -722,20 +761,7 @@ export default function Escaneo() {
       }
       const d = lastErr.response?.data
       if (d?.error === 'DUPLICADO') {
-        let msg = d.message
-        if (d.posicion_original) {
-          msg = d.duplicado_en === 'tarima_actual'
-            ? t('scan.alreadyScannedInPallet').replace('{pos}', d.posicion_original)
-            : t('scan.alreadyScannedInOtherPallet').replace('{pallet}', d.tarima_original).replace('{pos}', d.posicion_original)
-        }
-        if (soundEnabled) playSound('error')
-        toast.error(msg)
-        updateTab(tabId, (t) => ({
-          lastScan: { type: 'duplicate', message: msg },
-          flashType: 'error',
-          duplicadosCount: (t.duplicadosCount || 0) + 1,
-          duplicados: [{ codigo_guia: code, message: msg, tarima_original: d.tarima_original, posicion_original: d.posicion_original, duplicado_en: d.duplicado_en, timestamp: new Date() }, ...t.duplicados],
-        }))
+        reportDuplicate(d)
       } else if (d?.code === 'TARIMA_NO_ACTIVA') {
         // Session's tarima is finalized/cancelled — session was auto-closed by backend.
         // Show clear error and auto-close the tab after a short delay.
@@ -1088,7 +1114,10 @@ export default function Escaneo() {
 
   // Deduplicate by id — LATERAL-join fix is on backend, this is a safety net
   const panelTarimaDups = panelTodayData?.items || panelTodayData?.tarimas || []
-  const panelTarimas = panelTarimaDups.filter((p, i, arr) => arr.findIndex(x => x.id === p.id) === i)
+  const panelTarimas = mergePanelTarimas(
+    panelTarimaDups.filter((p, i, arr) => arr.findIndex(x => x.id === p.id) === i),
+    tabs
+  )
   const allPanelTarimas = tab
     ? panelTarimas.map(p => ({ ...p, isCurrent: p.id === tab.tarima?.id }))
     : []

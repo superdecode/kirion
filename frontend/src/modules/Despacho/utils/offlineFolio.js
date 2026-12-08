@@ -116,6 +116,36 @@ export function pendingOrderScansFromQueue(moduleQueue, folioId, orderId) {
 }
 
 /**
+ * Boxes queued offline per order id for a por_orden folio (SKU records are not boxes).
+ * Read from the live queue, not from component state: the queue shrinks as it syncs,
+ * so these counts never double up with the server's own scan rows.
+ * @returns {Record<string, number>}
+ */
+export function queuedOrderBoxCounts(moduleQueue, folioId) {
+  const counts = {}
+  for (const item of moduleQueue || []) {
+    if (item.type !== 'despacho_order_scan' || !sameId(item.payload?.folioId, folioId)) continue
+    if (item.payload?.es_sku) continue
+    const orderId = String(item.payload?.orderId)
+    counts[orderId] = (counts[orderId] || 0) + 1
+  }
+  return counts
+}
+
+/**
+ * Boxes queued offline per order number for a por_destino folio.
+ * @returns {Record<string, number>}
+ */
+export function queuedDestinoBoxCounts(moduleQueue, folioId) {
+  const counts = {}
+  for (const { matchedOrderNo } of pendingFolioScansFromQueue(moduleQueue, folioId)) {
+    if (!matchedOrderNo) continue
+    counts[matchedOrderNo] = (counts[matchedOrderNo] || 0) + 1
+  }
+  return counts
+}
+
+/**
  * Wraps a server-only action: while the folio id is a temp id it calls
  * `onBlocked` instead and never runs the action.
  */

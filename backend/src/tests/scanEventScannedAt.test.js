@@ -61,6 +61,7 @@ describe.each([
     const req = {
       body: { session_id: sessionId, scanned_code: 'BOX1', ...fields },
       tenantId: 'tenant1', user: { id: 1 }, fullUser: { id: 1 }, tQuery,
+      tTransaction: (cb) => cb({ query: tQuery }),
     }
     if (scannedAt !== undefined) req.body.scanned_at = scannedAt
     const handler = router.stack.find(({ route }) => route?.path === path && route.methods.post)

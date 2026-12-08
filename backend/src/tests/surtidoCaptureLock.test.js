@@ -37,7 +37,12 @@ describe('Surtido box capture', () => {
     await handler(path, method)(req, res)
 
     expect(query.mock.calls.some(([sql]) => sql.includes('pg_advisory_xact_lock'))).toBe(false)
-    expect(tTransaction).not.toHaveBeenCalled()
+    // /scan-event runs in one transaction that row-locks the session (no advisory lock);
+    // the manual and edit endpoints keep their single-statement queries.
+    expect(tTransaction).toHaveBeenCalledTimes(path === '/scan-event' ? 1 : 0)
+    if (path === '/scan-event') {
+      expect(query.mock.calls.some(([sql]) => sql.includes('FROM pick_sessions WHERE id = $1') && sql.includes('FOR UPDATE'))).toBe(true)
+    }
     expect(query.mock.calls.find(([sql]) => sql.includes(write))[1][resultIndex]).toBe('duplicate')
     expect(res.statusCode).toBe(status)
     expect(res.body).toMatchObject({ success: true, data: { scan_result: 'duplicate' } })

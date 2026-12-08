@@ -570,6 +570,7 @@ export default {
     'scan.reopenAlreadyOpen': 'Esta tarima ya está abierta en una pestaña de escaneo',
     'scan.reopenSuccess': 'Tarima Reabierta Correctamente',
     'scan.correctGuides': 'Guías Correctas',
+    'scan.duplicateGeneric': 'Guía ya escaneada en esta tarima',
     'scan.alreadyScannedInPallet': 'Ya escaneada en esta tarima, posición #{pos}',
     'scan.alreadyScannedInOtherPallet': 'Ya escaneada en tarima {pallet}, posición #{pos}',
     'scan.cancelPalletTitle': 'Cancelar Tarima',
@@ -1752,6 +1753,7 @@ export default {
     'nav.sur.validacion': 'Validar',
     'nav.sur.registros':  'Registros',
     // ── Inventario registros ───────────────────────────────────────────────
+    'inventario.registros.queuedNotice':   '{sessions} sesión(es) guardada(s) sin conexión con {scans} registros, pendientes de enviar. Aparecerán en esta lista al sincronizar.',
     'inventario.registros.title':          'Registros de Inventario',
     'inventario.registros.date':           'Fecha',
     'inventario.registros.type':           'Tipo',
@@ -2205,6 +2207,7 @@ export default {
     'surtido.lote.panel.copiarOrden':        'Copiar orden',
     'surtido.lote.panel.ordenCopiada':        'Orden copiada',
     'surtido.lote.panel.mostrarPanel':       'Mostrar panel de órdenes',
+    'surtido.lote.panel.pendienteSync':     'Confirmada sin conexión, pendiente de enviar',
     'surtido.lote.panel.validadaPrevia':     'Validada en otra sesión',
     'surtido.lote.panel.buscarPlaceholder':   'Buscar orden o destinatario...',
     'surtido.lote.panel.filtro.todas':        'Todas',

@@ -315,6 +315,7 @@ export async function syncSurtidoPendingQueue(onSessionRemap) {
     syncInProgress = false
   }
   if (syncError) useOfflineStore.getState().setSyncError(syncError)
+  if (synced > 0) notifyValidation('surtido:synced', { synced })
   for (const payload of degraded) notifyValidation('surtido:scan-degraded', payload)
   for (const detail of conflicts) notifyValidation('surtido:session-conflict', detail)
   const result = { synced, rejected, pending: useSurtidoStore.getState().pendingSync.length }

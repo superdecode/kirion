@@ -29,7 +29,7 @@ import ScanInputBar from '../../Shared/Wms/ScanInputBar'
 import { useOfflineStore } from '../../../core/stores/offlineStore'
 import { keepOnScreenWhenOffline } from '../../../core/services/offlineQueryGuard'
 import OfflineBlockedModal from '../../../core/components/common/OfflineBlockedModal'
-import { isOfflineFolioId, pendingOrderScansFromQueue } from '../utils/offlineFolio'
+import { isOfflineFolioId, pendingOrderScansFromQueue, queuedOrderBoxCounts } from '../utils/offlineFolio'
 import { useOfflineFolioGuard } from '../hooks/useOfflineFolioGuard'
 
 const ORDER_ESTADO_META = {
@@ -89,6 +89,9 @@ function ValidationPanel({ order, folioId, onUpdate, canEdit, onAutoConfirm, onC
   const networkOffline = useOfflineStore((s) => s.status === 'offline')
   // A folio created offline has no server id yet: its scans always queue
   const isOffline = networkOffline || isOfflineFolioId(folioId)
+
+  // Boxes of this order still waiting in the offline queue, added to the server count shown below.
+  const queuedBoxes = useOfflineStore((s) => queuedOrderBoxCounts(s.moduleQueue, folioId)[String(order.id)] || 0)
 
   const scans = order.scans ?? []
   // SKU-cascade scans document a box already counted right before them — never a
@@ -685,7 +688,7 @@ function ValidationPanel({ order, folioId, onUpdate, canEdit, onAutoConfirm, onC
             <span className="font-mono font-semibold text-warm-700">{order.outbound_order_no}</span>
             {order.destinatario ? <span>{order.destinatario}</span> : null}
             {order.bultos_esperados != null ? <span>{t('desp.validar.destino.esperadas')}: {order.bultos_esperados}</span> : null}
-            {order.bultos != null ? <span>{t('desp.validar.destino.escaneadas')}: {order.bultos}</span> : null}
+            {order.bultos != null ? <span>{t('desp.validar.destino.escaneadas')}: {order.bultos + queuedBoxes}</span> : null}
           </div>
         </div>
       )}
@@ -852,6 +855,22 @@ export default function ValidarPorOrden({ folioId }) {
   const folio = data?.folio
   const orders = data?.orders ?? []
 
+  // Boxes scanned offline that the cached folio does not know yet (see queuedOrderBoxCounts).
+  const moduleQueue = useOfflineStore((s) => s.moduleQueue)
+  const queuedBoxesByOrderId = useMemo(() => queuedOrderBoxCounts(moduleQueue, folioId), [moduleQueue, folioId])
+  const queuedBoxesTotal = useMemo(
+    () => Object.values(queuedBoxesByOrderId).reduce((sum, n) => sum + n, 0),
+    [queuedBoxesByOrderId]
+  )
+  const prevQueuedBoxesTotal = useRef(queuedBoxesTotal)
+  useEffect(() => {
+    if (queuedBoxesTotal < prevQueuedBoxesTotal.current) {
+      qc.invalidateQueries({ queryKey: ['despacho-folio', folioId] })
+      qc.invalidateQueries({ queryKey: ['despacho-folios'] })
+    }
+    prevQueuedBoxesTotal.current = queuedBoxesTotal
+  }, [queuedBoxesTotal, qc, folioId])
+
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ['despacho-folio', folioId] })
     qc.invalidateQueries({ queryKey: ['despacho-folios'] })
@@ -930,7 +949,7 @@ export default function ValidarPorOrden({ folioId }) {
   const isActive = folio && ['borrador', 'en_proceso'].includes(folio.estado)
   const editable = !!isActive && canWrite('despacho.folios')
   const canCancelFolio = !!isActive && canUpdate
-  const totalBultos = orders.reduce((s, o) => s + (o.bultos || 0), 0)
+  const totalBultos = orders.reduce((s, o) => s + (o.bultos || 0), 0) + queuedBoxesTotal
   const primaryDestinatario = orders.find(o => o.destinatario)?.destinatario ?? null
 
   const addOrderNo = addForm.outbound_order_no.trim()
@@ -1458,7 +1477,7 @@ export default function ValidarPorOrden({ folioId }) {
                     </span>
                   </td>
                   <td className="px-4 py-3.5 text-center">
-                    <span className="text-xs font-semibold text-warm-800 tabular-nums">{order.bultos}</span>
+                    <span className="text-xs font-semibold text-warm-800 tabular-nums">{(order.bultos || 0) + (queuedBoxesByOrderId[String(order.id)] || 0)}</span>
                   </td>
                   <td className="px-4 py-3.5 hidden sm:table-cell" onClick={e => e.stopPropagation()}>
                     {editable ? (

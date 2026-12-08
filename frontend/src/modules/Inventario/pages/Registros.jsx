@@ -34,6 +34,8 @@ import ImportedFilterToggle from '../../../core/import/ImportedFilterToggle'
 import ImportedMark from '../../../core/import/ImportedMark'
 import { inventoryImportDefinition } from '../import/inventoryImportDefinition'
 import QuickCodeSearchModal from '../components/QuickCodeSearchModal'
+import { useOfflineStore } from '../../../core/stores/offlineStore'
+import { queuedInventorySessions } from '../utils/queuedSessions'
 import InventarioUbicacionesModal from '../../Devoluciones/components/InventarioUbicacionesModal'
 import { getUbicacionesAdmin, searchUbicaciones, createUbicacion, updateUbicacion, deleteUbicacion } from '../../WmsHub/services/wmsHubService'
 
@@ -976,6 +978,8 @@ const thirtyDaysAgo = subtractDays(today, 30)
 const DEFAULT_DATE_RANGE = Object.freeze({ from: thirtyDaysAgo, to: today, preset: '30' })
 
 export default function InventarioRegistros() {
+  const moduleQueue = useOfflineStore((s) => s.moduleQueue)
+  const queuedSessions = useMemo(() => queuedInventorySessions(moduleQueue), [moduleQueue])
   const { t } = useI18nStore()
   const { hasPermission } = useAuthStore()
   const backendOnline = useAuthStore(s => s.backendOnline)
@@ -1268,6 +1272,13 @@ export default function InventarioRegistros() {
       />
 
       <div className="flex-1 overflow-y-auto">
+        {queuedSessions.sessions > 0 && (
+          <div className="mx-5 mt-3 rounded-xl border border-warning-200 bg-warning-50 px-4 py-2.5 text-xs font-medium text-warning-700">
+            {t('inventario.registros.queuedNotice')
+              .replace('{sessions}', String(queuedSessions.sessions))
+              .replace('{scans}', String(queuedSessions.scans))}
+          </div>
+        )}
         {/* Filter bar */}
         <div className="sticky top-0 z-[5] bg-white/80 backdrop-blur-2xl border-b border-warm-100/60">
           <button

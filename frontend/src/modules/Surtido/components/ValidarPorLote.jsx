@@ -15,6 +15,7 @@ import {
 } from '../services/surtidoService'
 import { buildLotePool } from '../utils/lotePool'
 import { useLoteDraft } from '../hooks/useLoteDraft'
+import { mergeSnapshots, queuedLoteSnapshots } from '../utils/queuedLote'
 import LoteResumenCards from './LoteResumenCards'
 import LoteUbicacionGate from './LoteUbicacionGate'
 import LoteTarimaPanel from './LoteTarimaPanel'
@@ -97,17 +98,37 @@ export default function ValidarPorLote({ tabId, fecha, isActive, onSessionChange
     // looks locked yet, same as if this had never resolved).
     networkMode: 'always',
   })
-  const validatedOrders = useMemo(
-    () => new Set((estadoData?.data ?? []).filter(o => o.locked).map(o => o.outbound_order_no)),
-    [estadoData]
-  )
+  // Lotes confirmados offline que aún esperan en la cola: el borrador ya se limpió, así que
+  // sin esto el panel los mostraba como intactos hasta que la cola se sincronizara.
+  const moduleQueue = useOfflineStore((s) => s.moduleQueue)
+  const queuedSnapshots = useMemo(() => queuedLoteSnapshots(moduleQueue), [moduleQueue])
+  const queuedLoteCount = useMemo(() => moduleQueue.filter((i) => i.type === 'lote_commit').length, [moduleQueue])
+  const validatedOrders = useMemo(() => {
+    const locked = new Set((estadoData?.data ?? []).filter(o => o.locked).map(o => o.outbound_order_no))
+    for (const [obc, snapshot] of queuedSnapshots) if (snapshot.locked) locked.add(obc)
+    return locked
+  }, [estadoData, queuedSnapshots])
   // Conteos reales (total_scanned/total_expected) de una orden que ya se
   // validó en otra sesión — el panel los usa en vez del progreso de este
   // borrador, que para esas órdenes siempre está vacío.
   const validationSnapshots = useMemo(
-    () => new Map((estadoData?.data ?? []).filter(o => o.locked).map(o => [o.outbound_order_no, o])),
-    [estadoData]
+    () => mergeSnapshots(
+      new Map((estadoData?.data ?? []).filter(o => o.locked).map(o => [o.outbound_order_no, o])),
+      queuedSnapshots
+    ),
+    [estadoData, queuedSnapshots]
   )
+
+  // Cuando un lote en cola llega al servidor, el estado real de las órdenes cambió:
+  // se refresca en vez de esperar al staleTime.
+  const prevQueuedLoteCount = useRef(queuedLoteCount)
+  useEffect(() => {
+    if (queuedLoteCount < prevQueuedLoteCount.current) {
+      qc.invalidateQueries({ queryKey: ['surtido-lote-estado'] })
+      qc.invalidateQueries({ queryKey: ['wms-order-tracking'] })
+    }
+    prevQueuedLoteCount.current = queuedLoteCount
+  }, [queuedLoteCount, qc])
 
   const lote = useLoteDraft({
     tabId, dateKey: fecha, pool, operatorId: user?.id, permission, validatedOrders,
@@ -227,6 +248,7 @@ export default function ValidarPorLote({ tabId, fecha, isActive, onSessionChange
       setConfirmarModal(null)
       setNotes('')
       lote.cancelDraft()
+      qc.invalidateQueries({ queryKey: ['surtido-lote-estado'] })
       qc.invalidateQueries({ queryKey: ['surtido-scan-sessions'] })
       qc.invalidateQueries({ queryKey: ['wms-order-tracking'] })
     },

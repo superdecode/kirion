@@ -58,7 +58,7 @@ function OrderDetail({ progreso, operadorNombre, ubicacionPorTarima, snapshot, c
       <div className="px-3.5 pb-3.5 pt-1 border-t border-warm-100">
         <div className="rounded-lg bg-success-50 border border-success-100 px-3 py-2.5">
           <p className="text-[11px] font-semibold text-success-700">
-            {t('surtido.lote.panel.validadaPrevia')}
+            {snapshot.pendingSync ? t('surtido.lote.panel.pendienteSync') : t('surtido.lote.panel.validadaPrevia')}
           </p>
           <p className="text-[10px] text-warm-500 mt-0.5">
             {snapshot.operator_nombre || '—'}
@@ -131,9 +131,15 @@ function OrderCard({ order, progreso, expandido, onToggle, operadorNombre, ubica
   // Una orden ya validada en otra sesión no tiene escaneos EN ESTE borrador
   // (progreso.validated viene vacío) — su conteo real es el que reporta el
   // snapshot del servidor, no el de este lote.
-  const completa = Boolean(snapshot) || progreso.complete
-  const validadas = snapshot ? snapshot.total_scanned : progreso.validated.length
+  // Un snapshot "pendingSync" es un lote confirmado offline y aún en cola: las cajas de un
+  // borrador nuevo de la misma orden se suman encima, no la reemplazan.
+  const validadas = snapshot
+    ? snapshot.total_scanned + (snapshot.pendingSync ? progreso.validated.length : 0)
+    : progreso.validated.length
   const esperadas = snapshot ? snapshot.total_expected : order.expectedCount
+  const completa = snapshot
+    ? (snapshot.pendingSync ? esperadas > 0 && validadas >= esperadas : snapshot.locked !== false)
+    : progreso.complete
   const estado = estadoOrden(completa, t)
 
   return (

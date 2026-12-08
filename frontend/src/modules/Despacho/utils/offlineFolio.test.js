@@ -8,6 +8,8 @@ import {
   applyFolioRemaps,
   pendingFolioScansFromQueue,
   pendingOrderScansFromQueue,
+  queuedOrderBoxCounts,
+  queuedDestinoBoxCounts,
   guardServerAction,
 } from './offlineFolio'
 
@@ -154,5 +156,31 @@ describe('isRejectedFolio', () => {
     expect(_isRejectedFolio({}, null)).toBe(false)
     expect(_rejectedFolioInfo(store, 'offline-f-1')).toEqual({ reason: 'dup', existingFolioNumero: 'F-9' })
     expect(_rejectedFolioInfo(store, 'x')).toBeNull()
+  })
+})
+
+describe('queued box counts', () => {
+  const queue = [
+    { type: 'despacho_order_scan', payload: { folioId: 'f1', orderId: 'o1', codigo_caja: 'A' } },
+    { type: 'despacho_order_scan', payload: { folioId: 'f1', orderId: 'o1', codigo_caja: 'B', es_sku: true } },
+    { type: 'despacho_order_scan', payload: { folioId: 'f1', orderId: 'o2', codigo_caja: 'C' } },
+    { type: 'despacho_order_scan', payload: { folioId: 'other', orderId: 'o1', codigo_caja: 'D' } },
+    { type: 'despacho_folio_scan', payload: { folioId: 'f1', body: { codigo_caja: 'E', matched_order_no: 'OBC1' } } },
+    { type: 'despacho_folio_scan', payload: { folioId: 'f1', body: { codigo_caja: 'F', matched_order_no: 'OBC1' } } },
+    { type: 'despacho_folio_scan', payload: { folioId: 'f1', body: { codigo_caja: 'G', es_sku: true, matched_order_no: 'OBC1' } } },
+    { type: 'despacho_folio_scan', payload: { folioId: 'f1', body: { codigo_caja: 'H' } } },
+  ]
+
+  it('counts por_orden boxes per order, skipping SKU records and other folios', () => {
+    expect(queuedOrderBoxCounts(queue, 'f1')).toEqual({ o1: 1, o2: 1 })
+  })
+
+  it('counts por_destino boxes per order number, skipping SKU records and unmatched codes', () => {
+    expect(queuedDestinoBoxCounts(queue, 'f1')).toEqual({ OBC1: 2 })
+  })
+
+  it('returns empty counts for an empty queue', () => {
+    expect(queuedOrderBoxCounts(undefined, 'f1')).toEqual({})
+    expect(queuedDestinoBoxCounts([], 'f1')).toEqual({})
   })
 })

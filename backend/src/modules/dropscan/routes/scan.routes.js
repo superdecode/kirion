@@ -378,11 +378,17 @@ router.post('/sessions/:id/scan',
       }
       let tarima = tarimaRes.rows[0]
 
-      // Check for duplicate in current tarima
-      const dupInTarima = await client.query(
-        'SELECT id, posicion, timestamp_escaneo FROM guias WHERE codigo_guia = $1 AND tarima_id = $2',
-        [code, tarima.id]
+      // One lookup for both duplicate scopes (this tarima first, then any other tarima).
+      const dupLookup = await client.query(
+        `SELECT g.id, g.tarima_id, g.posicion, g.timestamp_escaneo, t.codigo AS tarima_codigo
+         FROM guias g JOIN tarimas t ON g.tarima_id = t.id
+         WHERE g.codigo_guia = $1 AND g.tenant_id = $3
+         ORDER BY (g.tarima_id = $2) DESC, g.timestamp_escaneo ASC
+         LIMIT 1`,
+        [code, tarima.id, req.tenantId]
       )
+      const dupRow = dupLookup.rows[0] || null
+      const dupInTarima = { rows: dupRow && dupRow.tarima_id === tarima.id ? [dupRow] : [] }
       if (dupInTarima.rows.length > 0) {
         const origLocal = dupInTarima.rows[0]
         // Offline replay of a scan whose earlier attempt actually landed (the
@@ -415,14 +421,7 @@ router.post('/sessions/:id/scan',
         })
       }
 
-      // Check for duplicate in other tarimas
-      const dupGlobal = await client.query(
-        `SELECT g.id, g.tarima_id, g.posicion, g.timestamp_escaneo, t.codigo as tarima_codigo
-         FROM guias g JOIN tarimas t ON g.tarima_id = t.id
-         WHERE g.codigo_guia = $1 AND g.tarima_id != $2 AND g.tenant_id = $3
-         LIMIT 1`,
-        [code, tarima.id, req.tenantId]
-      )
+      const dupGlobal = { rows: dupRow && dupRow.tarima_id !== tarima.id ? [dupRow] : [] }
       if (dupGlobal.rows.length > 0) {
         const orig = dupGlobal.rows[0]
         await client.query(

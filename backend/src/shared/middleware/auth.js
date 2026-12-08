@@ -2,6 +2,7 @@ import jwt from 'jsonwebtoken'
 import env from '../../config/env.js'
 import { isDatabaseUnavailableError, query, tenantQuery } from '../../config/database.js'
 import { normalizeLevel } from './permissions.js'
+import { tokenCheckCache, fullUserCache } from './authCache.js'
 
 function normalizePermisos(obj) {
   if (!obj || typeof obj !== 'object') return obj
@@ -76,7 +77,7 @@ export async function authenticateToken(req, res, next) {
   // permissions changed. Both are dedicated timestamps compared against the
   // token's issued-at — see migration 097. Fatal on DB error: a revoked/stale
   // token must never silently pass through just because a check is unreachable.
-  if (decoded.jti) {
+  if (decoded.jti && !tokenCheckCache.get(decoded.jti)) {
     try {
       const result = await query(
         `SELECT
@@ -96,6 +97,7 @@ export async function authenticateToken(req, res, next) {
       if (row.permisos_changed_at && new Date(row.permisos_changed_at).getTime() > issuedAtMs) {
         return res.status(401).json({ error: 'Los permisos de tu rol cambiaron. Inicia sesión de nuevo.', code: 'ROLE_PERMISSIONS_CHANGED' })
       }
+      tokenCheckCache.set(decoded.jti, true)
     } catch (err) {
       console.error('[auth] Token validity check failed:', err.message)
       return res.status(503).json({ error: 'Servicio no disponible, intenta de nuevo' })
@@ -146,6 +148,13 @@ export async function loadFullUser(req, res, next) {
 
     const tenantId = req.tenantId || req.user?.tenant_id
 
+    const cacheKey = `${tenantId}:${req.user.id}`
+    const cachedUser = fullUserCache.get(cacheKey)
+    if (cachedUser) {
+      req.fullUser = cachedUser
+      return next()
+    }
+
     // Use tenantQuery so that SET LOCAL app.tenant_id is applied within the
     // transaction — required because usuarios and roles have FORCE ROW LEVEL
     // SECURITY with a policy that reads current_setting('app.tenant_id').
@@ -184,6 +193,7 @@ export async function loadFullUser(req, res, next) {
       tenant_id: user.tenant_id,
       zona_horaria: user.zona_horaria || user.tenant_zona_horaria || 'America/Mexico_City',
     }
+    fullUserCache.set(cacheKey, req.fullUser)
     next()
   } catch (err) {
     console.error('[loadFullUser] error:', err.message)

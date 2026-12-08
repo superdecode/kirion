@@ -114,6 +114,14 @@ const exportPool = new Pool({
 })
 exportPool.on('error', (err) => console.error('❌ export pool idle error:', err))
 
+
+// BEGIN + SET LOCAL in a single simple-query round trip (was two). Runs on every
+// tenant-scoped request, so on a remote database this saves one network hop each.
+async function beginTenantTransaction(client, tenantId) {
+  assertTenantId(tenantId)
+  await client.query(`BEGIN; SET LOCAL app.tenant_id = '${tenantId}'`)
+}
+
 export const query = (text, params) => pool.query(text, params)
 
 export const getClient = () => pool.connect()
@@ -129,9 +137,7 @@ export async function tenantQuery(tenantId, text, params) {
     let client
     try {
       client = await pool.connect()
-      await client.query('BEGIN')
-      assertTenantId(tenantId)
-      await client.query(`SET LOCAL app.tenant_id = '${tenantId}'`)
+      await beginTenantTransaction(client, tenantId)
       const result = await client.query(text, params)
       await client.query('COMMIT')
       return result
@@ -158,9 +164,7 @@ export async function tenantQuery(tenantId, text, params) {
 export async function tenantTransaction(tenantId, cb) {
   const client = await connectWithRetry(pool)
   try {
-    await client.query('BEGIN')
-    assertTenantId(tenantId)
-    await client.query(`SET LOCAL app.tenant_id = '${tenantId}'`)
+    await beginTenantTransaction(client, tenantId)
     const result = await cb(client)
     await client.query('COMMIT')
     return result
@@ -203,9 +207,7 @@ export function tenantDB(req, res, next) {
   req.tGetClient = async () => {
     const client = await connectWithRetry(pool)
     try {
-      await client.query('BEGIN')
-      assertTenantId(tid)
-      await client.query(`SET LOCAL app.tenant_id = '${tid}'`)
+      await beginTenantTransaction(client, tid)
     } catch (err) {
       client.release()
       throw err
@@ -217,9 +219,7 @@ export function tenantDB(req, res, next) {
   req.tGetExportClient = async () => {
     const client = await exportPool.connect()
     try {
-      await client.query('BEGIN')
-      assertTenantId(tid)
-      await client.query(`SET LOCAL app.tenant_id = '${tid}'`)
+      await beginTenantTransaction(client, tid)
     } catch (err) {
       client.release()
       throw err
@@ -232,9 +232,7 @@ export function tenantDB(req, res, next) {
   req.tExportTransaction = async (cb) => {
     const client = await exportPool.connect()
     try {
-      await client.query('BEGIN')
-      assertTenantId(tid)
-      await client.query(`SET LOCAL app.tenant_id = '${tid}'`)
+      await beginTenantTransaction(client, tid)
       const result = await cb(client)
       await client.query('COMMIT')
       return result

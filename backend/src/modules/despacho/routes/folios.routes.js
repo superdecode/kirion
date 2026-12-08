@@ -71,7 +71,10 @@ function conflictErrorMessage(conflicts) {
 }
 
 async function getFolioDetail(req, folioId) {
-  const [folioRes, ordersRes] = await req.tTransaction((client) => Promise.all([
+  // The scans query runs in the same transaction as the folio/orders reads: it used to
+  // be a separate req.tQuery, i.e. an extra tenant transaction per call (hot after every scan).
+  const [folioRes, ordersRes, scansRes] = await req.tTransaction(async (client) => {
+    const [folio, orders] = await Promise.all([
     client.query(
       `SELECT f.*,
               c.nombre AS conductor_nombre, c.licencia AS conductor_licencia, c.telefono AS conductor_telefono,
@@ -101,15 +104,11 @@ async function getFolioDetail(req, folioId) {
        ORDER BY o.created_at ASC`,
       [folioId, req.tenantId]
     ),
-  ]))
-  if (folioRes.rows.length === 0) return null
-
-  const orderIds = ordersRes.rows.map(o => o.id)
-  const orderNos = ordersRes.rows.map(o => o.outbound_order_no).filter(Boolean)
-  const orderIdByNo = new Map(ordersRes.rows.map(o => [o.outbound_order_no, o.id]))
-  const scansMap = {}
-  if (orderIds.length > 0) {
-    const scansRes = await req.tQuery(
+    ])
+    if (folio.rows.length === 0 || orders.rows.length === 0) return [folio, orders, { rows: [] }]
+    const ids = orders.rows.map(o => o.id)
+    const nos = orders.rows.map(o => o.outbound_order_no).filter(Boolean)
+    const scans = await client.query(
       `SELECT s.*, u.nombre_completo AS validated_by_nombre
        FROM dispatch_order_scans s
        LEFT JOIN usuarios u ON u.id = s.validated_by
@@ -119,14 +118,19 @@ async function getFolioDetail(req, folioId) {
            OR (s.folio_id = $3 AND s.matched_order_no = ANY($4::text[]))
          )
        ORDER BY s.created_at ASC`,
-      [req.tenantId, orderIds, folioId, orderNos]
+      [req.tenantId, ids, folioId, nos]
     )
-    for (const scan of scansRes.rows) {
-      const orderId = scan.folio_order_id || orderIdByNo.get(scan.matched_order_no)
-      if (!orderId) continue
-      if (!scansMap[orderId]) scansMap[orderId] = []
-      scansMap[orderId].push(scan)
-    }
+    return [folio, orders, scans]
+  })
+  if (folioRes.rows.length === 0) return null
+
+  const orderIdByNo = new Map(ordersRes.rows.map(o => [o.outbound_order_no, o.id]))
+  const scansMap = {}
+  for (const scan of scansRes.rows) {
+    const orderId = scan.folio_order_id || orderIdByNo.get(scan.matched_order_no)
+    if (!orderId) continue
+    if (!scansMap[orderId]) scansMap[orderId] = []
+    scansMap[orderId].push(scan)
   }
 
   const orders = ordersRes.rows.map(o => ({ ...o, scans: scansMap[o.id] || [] }))
@@ -1222,23 +1226,27 @@ router.post('/:id/orders/:orderId/scans',
       // both originated from the same scanned code.
       const codigoCajaPrevio = codigo_caja_previo ? normalizeScanCode(codigo_caja_previo) : null
 
-      const folioRes = await req.tQuery(
-        `SELECT f.estado
-         FROM dispatch_folio_orders o
-         JOIN dispatch_folios f ON f.id = o.folio_id AND f.tenant_id = o.tenant_id
-         WHERE o.tenant_id = $1 AND f.id = $2 AND o.id = $3 AND f.deleted_at IS NULL`,
-        [req.tenantId, req.params.id, req.params.orderId]
-      )
-      if (!folioRes.rows.length || !['borrador','en_proceso'].includes(folioRes.rows[0].estado)) {
-        return res.status(409).json({ error: 'Folio no editable' })
-      }
+      // Folio check, insert and progress refresh share one transaction (was three separate
+      // tenant transactions, i.e. three times the round trips for every scanned box).
+      const editable = await req.tTransaction(async (client) => {
+        const folioRes = await client.query(
+          `SELECT f.estado
+           FROM dispatch_folio_orders o
+           JOIN dispatch_folios f ON f.id = o.folio_id AND f.tenant_id = o.tenant_id
+           WHERE o.tenant_id = $1 AND f.id = $2 AND o.id = $3 AND f.deleted_at IS NULL`,
+          [req.tenantId, req.params.id, req.params.orderId]
+        )
+        if (!folioRes.rows.length || !['borrador','en_proceso'].includes(folioRes.rows[0].estado)) return false
 
-      await req.tQuery(
-        `INSERT INTO dispatch_order_scans (tenant_id, folio_id, folio_order_id, codigo_caja, tarima_ref, validated_by, codigo_caja_previo, reetiquetado, es_sku)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-        [req.tenantId, req.params.id, req.params.orderId, codigoCaja, tarima_ref || null, req.user.id, codigoCajaPrevio, reetiquetado === true, es_sku === true]
-      )
-      await syncOrderProgressById(req, req.params.orderId)
+        await client.query(
+          `INSERT INTO dispatch_order_scans (tenant_id, folio_id, folio_order_id, codigo_caja, tarima_ref, validated_by, codigo_caja_previo, reetiquetado, es_sku)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+          [req.tenantId, req.params.id, req.params.orderId, codigoCaja, tarima_ref || null, req.user.id, codigoCajaPrevio, reetiquetado === true, es_sku === true]
+        )
+        await client.query(ORDER_PROGRESS_BY_ID_SQL, [req.params.orderId, req.tenantId])
+        return true
+      })
+      if (!editable) return res.status(409).json({ error: 'Folio no editable' })
       const detail = await getFolioDetail(req, req.params.id)
       res.json(detail)
     } catch (error) {

@@ -1,5 +1,5 @@
 import { formatFolioSalida } from '../import/salidaDate'
-import { Fragment, useState, useMemo } from 'react'
+import { Fragment, useState, useMemo, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -24,6 +24,8 @@ import {
   getConductores, getUnidades, getFolioLogs,
 } from '../services/despachoService'
 import FolioPreviewModal from '../components/FolioPreviewModal'
+import { useOfflineStore } from '../../../core/stores/offlineStore'
+import { queuedOrderBoxCounts, queuedDestinoBoxCounts } from '../utils/offlineFolio'
 import { orderNeedsRelabel } from '../../Shared/Wms/relabelUtils'
 import { orderNeedsProductLabel } from '../../Shared/Wms/productLabelUtils'
 
@@ -286,6 +288,17 @@ export default function FolioDetalle() {
   const canDeleteFolio = !!isCancelled && canDelete('despacho.folios')
 
   const estadoMeta = folio ? (FOLIO_ESTADO_META[folio.estado] ?? FOLIO_ESTADO_META.borrador) : null
+  // Boxes scanned offline and still in the sync queue: the server rows above do not have them yet.
+  const moduleQueue = useOfflineStore((s) => s.moduleQueue)
+  const queuedByOrderId = useMemo(() => queuedOrderBoxCounts(moduleQueue, folioId), [moduleQueue, folioId])
+  const queuedByOrderNo = useMemo(() => queuedDestinoBoxCounts(moduleQueue, folioId), [moduleQueue, folioId])
+  const queuedForOrder = useCallback((o) => (
+    folio?.tipo === 'por_destino' ? (queuedByOrderNo[o.outbound_order_no] || 0) : (queuedByOrderId[String(o.id)] || 0)
+  ), [folio?.tipo, queuedByOrderNo, queuedByOrderId])
+  const queuedBoxesTotal = useMemo(
+    () => (folio?.tipo === 'por_destino' ? Object.values(queuedByOrderNo) : Object.values(queuedByOrderId)).reduce((sum, n) => sum + n, 0),
+    [folio?.tipo, queuedByOrderNo, queuedByOrderId]
+  )
   const ordersWithProgress = useMemo(() => orders.map(o => {
     const orderScans = folio?.tipo === 'por_destino'
       ? scans.filter(s => s.folio_order_id === o.id || s.matched_order_no === o.outbound_order_no)
@@ -293,8 +306,9 @@ export default function FolioDetalle() {
     // SKU-cascade scans document a box already counted right before them — never a
     // box of their own, so they're excluded from every "cajas" count here.
     const realScans = orderScans.filter(s => !s.es_sku)
-    const scanCount = realScans.length
-    const dispatchedCount = folio?.tipo === 'por_destino' ? scanCount : (o.bultos || scanCount)
+    const queued = queuedForOrder(o)
+    const scanCount = realScans.length + queued
+    const dispatchedCount = folio?.tipo === 'por_destino' ? scanCount : ((o.bultos || realScans.length) + queued)
     const meta = parseOrderNotasMeta(o.notas)
     const needsRelabel = orderNeedsRelabel(meta)
     const bultosEsperados = o.bultos_esperados || 0
@@ -314,7 +328,7 @@ export default function FolioDetalle() {
       _needsSku: needsSku,
       _skuSatisfied: skuSatisfied,
     }
-  }), [orders, scans, folio?.tipo])
+  }), [orders, scans, folio?.tipo, queuedForOrder])
 
   const totalBultos    = ordersWithProgress.reduce((s, o) => s + (o._dispatchCount || 0), 0)
   const totalEsperadas = orders.reduce((s, o) => s + (o.bultos_esperados || 0), 0)
@@ -593,7 +607,7 @@ export default function FolioDetalle() {
             <MetricCard icon={CheckCircle2}  label={t('desp.folioDetalle.despAbbrev')} value={totalBultos}     color="success" />
             <MetricCard icon={Clock}         label={t('desp.folioDetalle.esperadas')} value={totalEsperadas}  color="warm"    />
             <MetricCard icon={Truck}         label={t('desp.folioDetalle.progreso')}  value={`${progresoPct}%`} color="sky" progress={progresoPct} />
-            <MetricCard icon={ScanLine}      label={t('desp.folioDetalle.escaneos')}  value={scans.length}    color="accent"  />
+            <MetricCard icon={ScanLine}      label={t('desp.folioDetalle.escaneos')}  value={scans.length + queuedBoxesTotal}    color="accent"  />
           </div>
           {folio.notas && (
             <div className="flex items-center gap-1.5 mt-2 px-1">

@@ -25,7 +25,7 @@ import {
 } from '../services/despachoService'
 import { getOutboundDetail } from '../../WmsHub/services/googleSheetsService'
 import OfflineBlockedModal from '../../../core/components/common/OfflineBlockedModal'
-import { isOfflineFolioId, pendingFolioScansFromQueue } from '../utils/offlineFolio'
+import { isOfflineFolioId, pendingFolioScansFromQueue, queuedDestinoBoxCounts } from '../utils/offlineFolio'
 import { useOfflineFolioGuard } from '../hooks/useOfflineFolioGuard'
 
 function genTarimaRef(num) {
@@ -422,15 +422,39 @@ export default function ValidarPorDestino({ folioId }) {
     return map
   }, [orders, outboundRecords, orderDetailsByNo, folio?.destino])
 
-  const validatedCountByOrderNo = useMemo(() => (
-    scans.reduce((acc, scan) => {
+  // Boxes still waiting in the offline queue. Read from the live queue (it shrinks as it
+  // syncs) so they count on the order cards and KPIs now, without doubling up later with
+  // the server's own scan rows.
+  const moduleQueue = useOfflineStore((s) => s.moduleQueue)
+  const queuedBoxesByOrderNo = useMemo(() => queuedDestinoBoxCounts(moduleQueue, folioId), [moduleQueue, folioId])
+  const queuedBoxesTotal = useMemo(
+    () => pendingFolioScansFromQueue(moduleQueue, folioId).length,
+    [moduleQueue, folioId]
+  )
+
+  const validatedCountByOrderNo = useMemo(() => {
+    const counts = scans.reduce((acc, scan) => {
       if (scan.es_sku) return acc // reference record for a box already counted, not a box of its own
       const orderNo = scan.matched_order_no || orders.find(order => order.id === scan.folio_order_id)?.outbound_order_no
       if (!orderNo) return acc
       acc[orderNo] = (acc[orderNo] || 0) + 1
       return acc
     }, {})
-  ), [orders, scans])
+    for (const [orderNo, queued] of Object.entries(queuedBoxesByOrderNo)) {
+      counts[orderNo] = (counts[orderNo] || 0) + queued
+    }
+    return counts
+  }, [orders, scans, queuedBoxesByOrderNo])
+
+  // Once queued boxes reach the server the folio changed: refetch instead of waiting for staleTime.
+  const prevQueuedBoxesTotal = useRef(queuedBoxesTotal)
+  useEffect(() => {
+    if (queuedBoxesTotal < prevQueuedBoxesTotal.current) {
+      qc.invalidateQueries({ queryKey: ['despacho-folio', folioId] })
+      qc.invalidateQueries({ queryKey: ['despacho-folio-scans', folioId] })
+    }
+    prevQueuedBoxesTotal.current = queuedBoxesTotal
+  }, [queuedBoxesTotal, qc, folioId])
 
   const getOrderExpectedCount = useCallback((order) => {
     const meta = orderMetaByNo.get(order.outbound_order_no) || {}
@@ -1236,7 +1260,7 @@ export default function ValidarPorDestino({ folioId }) {
   const totalEsperadas = orders.reduce((s, o) => {
     return s + getOrderExpectedCount(o)
   }, 0)
-  const totalScaneadas = scans.filter(s => !s.es_sku).length
+  const totalScaneadas = scans.filter(s => !s.es_sku).length + queuedBoxesTotal
   const pendientes = Math.max(0, totalEsperadas - totalScaneadas)
 
   // Group scans by tarima

@@ -11,20 +11,8 @@ async function getOrderCounters(client, tenantId, orderId) {
   const result = await runner.query(
     `SELECT
        o.total_cajas,
-       COALESCE((
-         SELECT COUNT(*)::int
-         FROM inbound_lines l
-         WHERE l.order_id = o.id
-           AND l.tenant_id = o.tenant_id
-           AND l.estado_validacion = 'validada'
-       ), 0) AS validas,
-       COALESCE((
-         SELECT COUNT(*)::int
-         FROM inbound_lines l
-         WHERE l.order_id = o.id
-           AND l.tenant_id = o.tenant_id
-           AND l.estado_validacion = 'faltante'
-       ), 0) AS faltantes,
+       COALESCE(l.validas, 0) AS validas,
+       COALESCE(l.faltantes, 0) AS faltantes,
        COALESCE((
          SELECT COUNT(*)::int
          FROM inbound_novedades n
@@ -33,6 +21,13 @@ async function getOrderCounters(client, tenantId, orderId) {
            AND COALESCE(n.cuenta_conteo, true) = true
        ), 0) AS forzadas
      FROM inbound_orders o
+     LEFT JOIN LATERAL (
+       SELECT
+         COUNT(*) FILTER (WHERE estado_validacion = 'validada')::int AS validas,
+         COUNT(*) FILTER (WHERE estado_validacion = 'faltante')::int AS faltantes
+       FROM inbound_lines
+       WHERE order_id = o.id AND tenant_id = o.tenant_id
+     ) l ON true
      WHERE o.id = $1 AND o.tenant_id = $2
      LIMIT 1`,
     [orderId, tenantId]

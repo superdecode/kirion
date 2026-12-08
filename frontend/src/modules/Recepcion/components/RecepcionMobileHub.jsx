@@ -10,6 +10,7 @@ import StatusPill from '../../../core/components/common/StatusPill'
 import LoadingSpinner from '../../../core/components/common/LoadingSpinner'
 import { initAudio, playSound } from '../../Shared/Wms/playSound'
 import { normalizeScanCode } from '../../Shared/Wms/normalizeCode'
+import { useQueuedBoxes } from '../hooks/useQueuedRecepcion'
 
 const ESTADO_META = {
   pendiente_validacion: { cls: 'bg-warm-100 text-warm-600' },
@@ -30,7 +31,8 @@ function EstadoBadge({ estado, t }) {
 }
 
 function MobileOrderCard({ order, t, onValidate, highlight = false }) {
-  const counted = order.cajas_registradas ?? order.cajas_validadas ?? 0
+  const queuedBoxes = useQueuedBoxes(order.id)
+  const counted = (Number(order.cajas_registradas ?? order.cajas_validadas) || 0) + queuedBoxes
   const pct = order.total_cajas > 0 ? Math.round((counted / order.total_cajas) * 100) : 0
   return (
     <div className={`rounded-2xl border overflow-hidden transition-all ${

@@ -379,6 +379,7 @@ export default {
     'scan.reopenAlreadyOpen': '该托盘已在扫描标签中打开',
     'scan.reopenSuccess': '托盘已恢复，可继续扫描',
     'scan.correctGuides': '正确面单',
+    'scan.duplicateGeneric': '该运单已在本托盘扫描',
     'scan.alreadyScannedInPallet': '已在本托盘扫描，位置 #{pos}',
     'scan.alreadyScannedInOtherPallet': '已在托盘 {pallet} 扫描，位置 #{pos}',
     'scan.cancelPalletTitle': '取消托盘',
@@ -1836,6 +1837,7 @@ export default {
     'nav.sur.registros':  '记录',
 
     // ── Inventario registros ───────────────────────────────────────────────
+    'inventario.registros.queuedNotice':   '有 {sessions} 个离线保存的会话（共 {scans} 条记录）待同步，同步后将显示在此列表中。',
     'inventario.registros.title':          '库存记录',
     'inventario.registros.date':           '日期',
     'inventario.registros.type':           '类型',
@@ -2274,6 +2276,7 @@ export default {
     'surtido.lote.panel.copiarOrden':        '复制订单号',
     'surtido.lote.panel.ordenCopiada':        '订单号已复制',
     'surtido.lote.panel.mostrarPanel':       '显示订单面板',
+    'surtido.lote.panel.pendienteSync':     '已离线确认，待同步',
     'surtido.lote.panel.validadaPrevia':     '已在其他会话中验货',
     'surtido.lote.panel.buscarPlaceholder':   '搜索订单或收件人...',
     'surtido.lote.panel.filtro.todas':        '全部',

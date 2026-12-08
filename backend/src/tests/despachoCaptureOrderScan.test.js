@@ -28,7 +28,8 @@ describe('order-based live capture', () => {
   it('inserts and returns detail without taking an advisory lock', async () => {
     const { query, res, tTransaction } = await scan()
     expect(query.mock.calls.some(([sql]) => sql.includes('pg_advisory_xact_lock'))).toBe(false)
-    expect(tTransaction).toHaveBeenCalledTimes(1)
+    // One transaction for the write (check + insert + progress), one for the detail read.
+    expect(tTransaction).toHaveBeenCalledTimes(2)
     expect(query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO dispatch_order_scans'))).toHaveLength(1)
     expect(res.statusCode).toBe(200)
   })

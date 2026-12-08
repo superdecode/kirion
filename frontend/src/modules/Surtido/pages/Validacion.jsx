@@ -31,6 +31,7 @@ import { refreshSheet, getCacheTimestamp, getCacheStatus } from '../../WmsHub/se
 import { captureErrorEvent } from '../../../core/services/errorTelemetry'
 import { fmtDate, fmtDateTime as formatDateTimeTz, fmtTimeShort, parseDateValue } from '../../../core/utils/dateFormat'
 import { useSurtidoStore } from '../stores/surtidoStore'
+import { overlayLocalProgress } from '../utils/sessionListOverlay'
 import { validateLocationValue } from '../utils/locationValue'
 import ValidacionTypeModal from '../components/ValidacionTypeModal'
 import { loadDraft, clearDraft as clearLoteDraft } from '../hooks/useLoteDraft'
@@ -2381,9 +2382,31 @@ const { data: reasonsData } = useQuery({
     return (itemCounts.get(item.displayCode) || 0) < (item.expectedQty || 1)
   })
 
+  const localOrderProgress = useSurtidoStore((s) => s.orderProgress)
+  // Local progress only matters while scans are unsynced (offline or still queued);
+  // afterwards the refetched server list is the source of truth again.
+  const overlayActive = isOffline || surtidoPendingCount > 0
+
+  // Publish this order's live counts so the panel (here and in other tabs) can show them offline.
+  useEffect(() => {
+    if (!obc || !sessionId || totalExpected <= 0) return
+    useSurtidoStore.getState().setOrderProgress(obc, { scanned: counts.ok, expected: totalExpected })
+  }, [obc, sessionId, counts.ok, totalExpected])
+
+  // After queued scans reach the server, refresh the panel instead of waiting out staleTime.
+  useEffect(() => {
+    const onSynced = () => {
+      qc.invalidateQueries({ queryKey: ['wms-sessions-list'] })
+      qc.invalidateQueries({ queryKey: ['wms-order-tracking'] })
+      if (useSurtidoStore.getState().pendingSync.length === 0) useSurtidoStore.getState().clearOrderProgress()
+    }
+    window.addEventListener('surtido:synced', onSynced)
+    return () => window.removeEventListener('surtido:synced', onSynced)
+  }, [qc])
+
   const sessionList = useMemo(() => {
-    return getRecords(trackingData)
-  }, [trackingData])
+    return overlayLocalProgress(getRecords(trackingData), localOrderProgress, { active: overlayActive, exclude: obc })
+  }, [trackingData, localOrderProgress, overlayActive, obc])
 
   const sessionListFiltered = useMemo(() => {
     const q = sessionSearch.trim().toLowerCase()

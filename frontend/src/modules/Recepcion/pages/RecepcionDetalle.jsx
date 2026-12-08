@@ -1,4 +1,5 @@
 import { useEffect, useState, useMemo, useCallback } from 'react'
+import { useQueuedBoxes, useRefreshWhenQueueDrains } from '../hooks/useQueuedRecepcion'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -142,6 +143,8 @@ function getReadableQueryError(error, t) {
 
 export default function RecepcionDetalle() {
   const { id } = useParams()
+  const queuedBoxes = useQueuedBoxes(id)
+  useRefreshWhenQueueDrains()
   const navigate = useNavigate()
   const qc = useQueryClient()
   const { t } = useI18nStore()
@@ -366,7 +369,7 @@ export default function RecepcionDetalle() {
   const linesTotal = Number(linesMeta.total ?? lines.length)
 
   const totalBase = Number(order.total_cajas || 0) > 0 ? Number(order.total_cajas) : Number(linesMeta.total_all || lines.length)
-  const validadasFromOrder = Number(order.cajas_validadas ?? 0)
+  const validadasFromOrder = Number(order.cajas_validadas ?? 0) + queuedBoxes
   const forzadasFromOrder = Number(order.cajas_forzadas || 0)
   const lineStatusCounts = useMemo(() => {
     if (linesMeta.status_counts) {

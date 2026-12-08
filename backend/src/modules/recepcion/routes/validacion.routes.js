@@ -159,46 +159,62 @@ router.post('/orders/:id/scan',
       const normalizedCode = normalizeScanCode(rawCode)
       const scanVariations = generateCodeVariations(rawCode, true)
       const payload = await req.tTransaction(async (client) => {
-        const orderRes = await client.query(
-          `SELECT id, estado FROM inbound_orders WHERE id=$1 AND tenant_id=$2`,
-          [req.params.id, req.tenantId]
-        )
-        if (orderRes.rows.length === 0) {
-          const error = new Error('Orden no encontrada')
-          error.status = 404
-          throw error
-        }
-
-        const lineRes = await client.query(
-          `SELECT l.*, u.nombre_completo AS validated_by_nombre
+        // Happy path: exact match on the stored barcode (served by idx_inbound_lines_order),
+        // no per-row regex. Only trusted when it yields a pending line; any other outcome
+        // falls through to the normalized comparison so formatting differences still match.
+        const lineSelect = (matchSql) => `SELECT l.*, u.nombre_completo AS validated_by_nombre
            FROM inbound_lines l
            LEFT JOIN usuarios u ON u.id = l.validated_by
            WHERE l.order_id=$1
              AND l.tenant_id=$2
-             AND ${normalizedCodeSql('l.custom_box_barcode')} = ANY($3::text[])
+             AND ${matchSql}
            ORDER BY CASE WHEN l.estado_validacion = 'pendiente' THEN 0 ELSE 1 END, l.created_at ASC
            LIMIT 1
-           FOR UPDATE OF l`,
+           FOR UPDATE OF l`
+        let lineRes = await client.query(
+          lineSelect(`l.estado_validacion = 'pendiente' AND l.custom_box_barcode = ANY($3::text[])`),
           [req.params.id, req.tenantId, scanVariations]
         )
-
-        const previousSuccessRes = await client.query(
-          `SELECT e.*, u.nombre_completo AS scanned_by_nombre
-           FROM inbound_scan_events e
-           LEFT JOIN usuarios u ON u.id = e.scanned_by
-           WHERE e.order_id=$1
-             AND e.tenant_id=$2
-             AND e.resultado='correcto'
-             AND ${normalizedCodeSql('e.codigo_escaneado')} = ANY($3::text[])
-           ORDER BY e.scanned_at DESC, e.id DESC
-           LIMIT 1`,
-          [req.params.id, req.tenantId, scanVariations]
-        )
-        const previousSuccess = previousSuccessRes.rows[0] || null
+        if (lineRes.rows.length === 0) {
+          lineRes = await client.query(
+            lineSelect(`${normalizedCodeSql('l.custom_box_barcode')} = ANY($3::text[])`),
+            [req.params.id, req.tenantId, scanVariations]
+          )
+        }
 
         const line = lineRes.rows[0] || null
+        // Only needed for duplicate/unknown verdicts; skipping it on the happy path
+        // saves one round trip and a scan of the order's event history per scan.
+        let previousSuccess = null
+        if (!line || line.estado_validacion === 'validada') {
+          const previousSuccessRes = await client.query(
+            `SELECT e.*, u.nombre_completo AS scanned_by_nombre
+             FROM inbound_scan_events e
+             LEFT JOIN usuarios u ON u.id = e.scanned_by
+             WHERE e.order_id=$1
+               AND e.tenant_id=$2
+               AND e.resultado='correcto'
+               AND ${normalizedCodeSql('e.codigo_escaneado')} = ANY($3::text[])
+             ORDER BY e.scanned_at DESC, e.id DESC
+             LIMIT 1`,
+            [req.params.id, req.tenantId, scanVariations]
+          )
+          previousSuccess = previousSuccessRes.rows[0] || null
+        }
         const matchField = line ? 'custom_box_barcode' : null
         const matchedStoredCode = getStoredMatchedCode(line, normalizedCode || rawCode)
+
+        if (!line) {
+          const orderRes = await client.query(
+            `SELECT 1 FROM inbound_orders WHERE id=$1 AND tenant_id=$2`,
+            [req.params.id, req.tenantId]
+          )
+          if (orderRes.rows.length === 0) {
+            const error = new Error('Orden no encontrada')
+            error.status = 404
+            throw error
+          }
+        }
 
         if (!line && previousSuccess) {
           return {
@@ -261,17 +277,21 @@ router.post('/orders/:id/scan',
           }
         }
 
-        await client.query(
-          `UPDATE inbound_lines SET estado_validacion='validada', validated_by=$3, validated_at=now()
-           WHERE id=$1 AND tenant_id=$2`,
-          [line.id, req.tenantId, req.user.id]
-        )
         const eventRes = await client.query(
-          `INSERT INTO inbound_scan_events (tenant_id, order_id, line_id, codigo_escaneado, match_field, sku_asociado, resultado, scanned_by, ubicacion)
-           VALUES ($1,$2,$3,$4,$5,$6,'correcto',$7,$8)
+          `WITH upd AS (
+             UPDATE inbound_lines SET estado_validacion='validada', validated_by=$3, validated_at=now()
+             WHERE id=$1 AND tenant_id=$2
+             RETURNING id, sku
+           )
+           INSERT INTO inbound_scan_events (tenant_id, order_id, line_id, codigo_escaneado, match_field, sku_asociado, resultado, scanned_by, ubicacion)
+           SELECT $2, $4, upd.id, $5, $6, upd.sku, 'correcto', $3, $7 FROM upd
            RETURNING *`,
-          [req.tenantId, req.params.id, line.id, matchedStoredCode, matchField, line.sku, req.user.id, ubicacion || null]
+          [line.id, req.tenantId, req.user.id, req.params.id, matchedStoredCode, matchField, ubicacion || null]
         )
+        // Take the order row lock BEFORE counting: counting first and locking at the UPDATE
+        // let two concurrent scans each miss the other's uncommitted line, so the later
+        // UPDATE overwrote the counters one box short.
+        await client.query('SELECT 1 FROM inbound_orders WHERE id=$1 AND tenant_id=$2 FOR UPDATE', [req.params.id, req.tenantId])
         const orderState = await refreshRecepcionOrderState(client, req.tenantId, req.params.id)
 
         return {

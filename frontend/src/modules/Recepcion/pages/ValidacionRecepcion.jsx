@@ -27,6 +27,10 @@ import { useRecepcionEscanearStore } from '../stores/recepcionEscanearStore'
 import { extractBaseCode } from '../../Shared/Wms/extractBaseCode'
 import { generateCodeVariations, normalizeScanCode } from '../../Shared/Wms/normalizeCode'
 import { STALE } from '../../../core/constants/queryConfig'
+import { pickScanLine } from '../utils/scanLineSelection'
+import { applyLocalValidationsToLines, createVariantIndexCache } from '../utils/scanIndexing'
+
+const NO_EVENTS = []
 
 // Keep each database read below the backend's 12s query deadline.
 
@@ -130,28 +134,6 @@ function codesMatch(left, right) {
   return generateCodeVariations(normalizeScanCode(right), false).some((variant) => leftVars.has(variant))
 }
 
-function applyLocalValidationsToLines(lines, localScans) {
-  if (!localScans.length) return lines
-  const consumed = new Set()
-
-  return lines.map((line) => {
-    if (line.estado_validacion === 'validada' || !line.custom_box_barcode) return line
-    const localIndex = localScans.findIndex((scan, index) =>
-      !consumed.has(index) && codesMatch(line.custom_box_barcode, scan.code)
-    )
-    if (localIndex === -1) return line
-
-    consumed.add(localIndex)
-    const scan = localScans[localIndex]
-    return {
-      ...line,
-      estado_validacion: 'validada',
-      validated_at: scan.scannedAt,
-      validated_by_nombre: scan.scannedBy || line.validated_by_nombre,
-    }
-  })
-}
-
 function getStoredLineCode(line, fallback = '') {
   const stored = String(line?.custom_box_barcode || '').trim()
   return stored || normalizeScanCode(fallback)
@@ -217,6 +199,8 @@ export default function ValidacionRecepcion({ orderId: propOrderId, initialOrder
   const scanStartRef = useRef(null)
   const refocusRef = useRef(null)
   const inFlightCodes = useRef(new Set())
+  // Line ids consumed by scans whose state has not rendered yet (see scanLineSelection.js).
+  const claimedLineIds = useRef(new Set())
   const lastResultSeqRef = useRef(0)
   const scanFeedbackSeqRef = useRef(0)
   const lastPublishedFeedbackSeqRef = useRef(0)
@@ -373,7 +357,7 @@ export default function ValidacionRecepcion({ orderId: propOrderId, initialOrder
     refetchInterval: canQueryRecepcion && scanning && !isOffline ? 20000 : false,
     refetchIntervalInBackground: false,
   })
-  const serverEvents = eventsData?.events ?? []
+  const serverEvents = eventsData?.events ?? NO_EVENTS
 
   const { data: tiposData } = useQuery({
     queryKey: ['recepcion-novedad-tipos'],
@@ -412,20 +396,17 @@ export default function ValidacionRecepcion({ orderId: propOrderId, initialOrder
     [savedValidationConfig?.emptyTarimas]
   )
   const correctHistory = useMemo(() => history.filter((h) => h.result === 'correcto'), [history])
-  const unifiedCorrectScanEvents = useMemo(() => {
+  // Server-derived part: depends only on serverEvents, so a local scan does not
+  // re-normalize thousands of persisted events.
+  const persistedScanIndex = useMemo(() => {
     const entries = []
     const persistedIds = new Set()
     const persistedCodeLocationKeys = new Set()
-    const addPersistedKey = (code, ubicacion) => {
-      const normalizedCode = normalizeScanCode(code)
-      if (!normalizedCode) return
-      persistedCodeLocationKeys.add(`${normalizedCode}:${String(ubicacion || '')}`)
-    }
-
     for (const ev of serverEvents) {
       if (ev.resultado !== 'correcto') continue
       if (ev.id) persistedIds.add(String(ev.id))
-      addPersistedKey(ev.codigo_escaneado, ev.ubicacion)
+      const normalizedCode = normalizeScanCode(ev.codigo_escaneado)
+      if (normalizedCode) persistedCodeLocationKeys.add(`${normalizedCode}:${String(ev.ubicacion || '')}`)
       entries.push({
         id: ev.id,
         code: ev.codigo_escaneado,
@@ -436,6 +417,11 @@ export default function ValidacionRecepcion({ orderId: propOrderId, initialOrder
         persisted: true,
       })
     }
+    return { entries, persistedIds, persistedCodeLocationKeys }
+  }, [serverEvents])
+  const unifiedCorrectScanEvents = useMemo(() => {
+    const { entries: persistedEntries, persistedIds, persistedCodeLocationKeys } = persistedScanIndex
+    const entries = [...persistedEntries]
 
     const localSeen = new Set()
     const addLocal = (scan, fallbackUbicacion = null) => {
@@ -467,7 +453,7 @@ export default function ValidacionRecepcion({ orderId: propOrderId, initialOrder
     for (const pending of pendingRecepcionScans) addLocal(pending)
 
     return entries
-  }, [serverEvents, correctHistory, pendingRecepcionScans, selectedUbicacion])
+  }, [persistedScanIndex, correctHistory, pendingRecepcionScans, selectedUbicacion])
   const localValidationScans = useMemo(() => {
     const seen = new Set()
     return [...correctHistory, ...pendingRecepcionScans].filter((scan) => {
@@ -481,19 +467,23 @@ export default function ValidacionRecepcion({ orderId: propOrderId, initialOrder
     () => applyLocalValidationsToLines(lines, localValidationScans),
     [lines, localValidationScans]
   )
-  const scanLineIndex = useMemo(() => {
-    const index = new Map()
+  // Once a claimed line renders as validated, the index itself blocks re-use: drop the claim.
+  useEffect(() => {
+    if (claimedLineIds.current.size === 0) return
     for (const line of effectiveLines) {
-      if (!line.custom_box_barcode) continue
-      const normalized = normalizeScanCode(line.custom_box_barcode)
-      for (const variant of generateCodeVariations(normalized, false)) {
-        const list = index.get(variant) || []
-        list.push(line)
-        index.set(variant, list)
-      }
+      if (line.estado_validacion === 'validada') claimedLineIds.current.delete(line.id)
     }
-    return index
   }, [effectiveLines])
+  const variantIndexCache = useRef(null)
+  if (variantIndexCache.current === null) variantIndexCache.current = createVariantIndexCache()
+  // Variant -> line positions only changes when barcodes do, not when a scan flips a line's state.
+  const lineVariantIndex = useMemo(
+    () => variantIndexCache.current(lines),
+    [lines]
+  )
+  const scanLineIndex = useMemo(() => ({
+    get: (variant) => (lineVariantIndex.get(variant) || []).map((position) => effectiveLines[position]),
+  }), [lineVariantIndex, effectiveLines])
   const correctHistoryCount = correctHistory.length
   const total = Math.max(Number(order?.total_cajas || 0), effectiveLines.length)
   const totalRegistradas = Number(order?.cajas_registradas ?? order?.cajas_validadas ?? 0)
@@ -1192,6 +1182,7 @@ export default function ValidacionRecepcion({ orderId: propOrderId, initialOrder
     },
     onSettled: (data, error, variables) => {
       inFlightCodes.current.delete(variables.codigo?.toLowerCase())
+      if (variables?.offlineFallback?.lineId) claimedLineIds.current.delete(variables.offlineFallback.lineId)
       refocus()
     },
   })
@@ -1512,13 +1503,15 @@ export default function ValidacionRecepcion({ orderId: propOrderId, initialOrder
           matchingLines.push(line)
         }
       }
-      const pendingMatchingLine = matchingLines.find(l => l.estado_validacion !== 'validada') || null
-      const matchedLineForScan = pendingMatchingLine || matchingLines[0] || null
-      const pendingLineForOptimisticScan = pendingMatchingLine || null
+      const { pending: pendingMatchingLine, matched: matchedLineForScan } = pickScanLine(matchingLines, claimedLineIds.current)
+      const pendingLineForOptimisticScan = pendingMatchingLine
       const matchedStoredCode = getStoredLineCode(matchedLineForScan, code)
       const matchedTarimaCode = matchedLineForScan ? matchedStoredCode : ''
       const hasPendingMatchingLine = pendingMatchingLine !== null
-      if (isOffline && matchingLines.length > 0 && !hasPendingMatchingLine) {
+      // Online the local verdict is only trusted when every line of the order is loaded;
+      // with a truncated line set a pending twin could exist beyond the limit.
+      if (matchingLines.length > 0 && !hasPendingMatchingLine && (isOffline || hasCompleteLineSet)) {
+        // Instant local duplicate verdict (online and offline): no server round trip.
         // Defer this O(n·normalizeScanCode) search to inside the branch that needs it.
         // On happy-path (online correct scan) this was running on every keystroke for nothing.
         const existing = history.find(h => codesMatch(h.code, code))
@@ -1580,6 +1573,7 @@ export default function ValidacionRecepcion({ orderId: propOrderId, initialOrder
       const matchedBase = extractBaseCode(matchedTarimaCode)
       const tarimaNum = withTarimas && matchedBase ? await resolveFifoTarima(matchedBase) : null
       const ubicacion = withTarimas ? formatTarimaLocation(tarimaNum) : selectedUbicacion
+      if (pendingLineForOptimisticScan) claimedLineIds.current.add(pendingLineForOptimisticScan.id)
       if (isOffline) {
         const offlineResult = !matchedLineForScan
           ? 'no_encontrado'
