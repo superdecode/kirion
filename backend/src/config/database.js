@@ -75,6 +75,17 @@ export function isDatabaseUnavailableError(error) {
   )
 }
 
+// Roll back and hand the client back. A client whose ROLLBACK fails, or whose
+// original error was a connection/timeout one, may be mid-query or half-dead:
+// returning it to the pool would let the next request inherit an aborted
+// transaction (and a frozen serverless instance would leave it "idle in
+// transaction" on the pooler). Destroy it instead (release(true)).
+async function rollbackAndRelease(client, originalErr) {
+  let destroy = isDatabaseUnavailableError(originalErr)
+  try { await client.query('ROLLBACK') } catch { destroy = true }
+  client.release(destroy)
+}
+
 const pool = new Pool({
   host: env.DB_HOST,
   port: env.DB_PORT,
@@ -154,9 +165,9 @@ export async function tenantQuery(tenantId, text, params, options = POOL_TX_OPTI
       return result
     } catch (err) {
       if (client) {
-        try { await client.query('ROLLBACK') } catch {}
-        client.release()
+        const failed = client
         client = null
+        await rollbackAndRelease(failed, err)
       }
       if (err.code === 'ECHECKOUTTIMEOUT' && attempt === 0) {
         await new Promise(r => setTimeout(r, 300))
@@ -196,6 +207,7 @@ export function serializeClientQueries(client) {
 // Retries the initial checkout once on ECHECKOUTTIMEOUT (see connectWithRetry).
 export async function tenantTransaction(tenantId, cb) {
   const client = await connectWithRetry(pool)
+  let released = false
   try {
     await beginTenantTransaction(client, tenantId, POOL_TX_OPTIONS)
     const result = await cb(serializeClientQueries(client))
@@ -206,10 +218,11 @@ export async function tenantTransaction(tenantId, cb) {
     // fails too — swallow that so the caller sees the real error (e.g. for
     // isDatabaseUnavailableError-style retry logic), not this one. Mirrors
     // tenantQuery's and tExportTransaction's own ROLLBACK handling above/below.
-    try { await client.query('ROLLBACK') } catch {}
+    await rollbackAndRelease(client, err)
+    released = true
     throw err
   } finally {
-    client.release()
+    if (!released) client.release()
   }
 }
 
