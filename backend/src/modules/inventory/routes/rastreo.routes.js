@@ -337,6 +337,47 @@ function buildPickEventsExactWhere({ compactParam }) {
     )))`
 }
 
+/**
+ * WHERE for inbound_lines (alias il) in GET /rastreo/buscar, written so every OR arm
+ * hits an index on inbound_lines itself (migration 129). The generic builders mix
+ * il and io (inbound_orders) columns in one OR, which Postgres can only evaluate
+ * after the join: every search was a parallel seq scan of inbound_lines (419k rows,
+ * ~12s), and concurrent ones froze the database until it restarted.
+ *
+ * Same result set as buildExactOnlyWhere / buildFlexibleMatchWhere over
+ * [il.custom_box_barcode, il.box_type, io.inbound_order_no]:
+ * - UPPER(col) = ANY(exact) arms are dropped: every exact variant compacts to $compact.
+ * - the io.inbound_order_no arms become an order_id lookup on inbound_orders.
+ * - il.tenant_id = $1 matches io.tenant_id for every row (checked in production).
+ */
+function buildInboundLinesWhere(mode, { compactParam, baseParam, partialParam }) {
+  const c = `$${compactParam}`
+  const base = `$${baseParam}::text`
+  const partial = `$${partialParam}::text[]`
+  const lineArms = [
+    `${compactExpr('il.custom_box_barcode')} = ${c}`,
+    `${compactExpr('il.box_type')} = ${c}`,
+  ]
+  const orderArms = [`${compactExpr('inbound_order_no')} = ${c}`]
+  if (mode !== 'exact') {
+    lineArms.push(
+      `(COALESCE(${base}, '') <> '' AND (${compactExpr('il.custom_box_barcode')} LIKE ${base} || '%' OR ${compactExpr('il.box_type')} LIKE ${base} || '%'))`,
+      `il.custom_box_barcode ILIKE ANY(${partial})`,
+      `il.box_type ILIKE ANY(${partial})`,
+    )
+    orderArms.push(
+      `(COALESCE(${base}, '') <> '' AND ${compactExpr('inbound_order_no')} LIKE ${base} || '%')`,
+      `inbound_order_no ILIKE ANY(${partial})`,
+    )
+  }
+  return `il.tenant_id = $1 AND (
+    ${lineArms.join('\n    OR ')}
+    OR il.order_id = ANY(ARRAY(
+      SELECT id FROM inbound_orders
+      WHERE tenant_id = $1 AND (${orderArms.join(' OR ')})
+    )))`
+}
+
 async function runDbQuery(queryable, text, params = []) {
   if (typeof queryable === 'function') return queryable(text, params)
   return queryable.query(text, params)
@@ -413,6 +454,12 @@ function dedupeRows(rows, keyFn) {
     return true
   })
 }
+
+// GET /buscar caps each of its queries at 5s instead of the pool's 12s. With the
+// compact-code indexes a search takes milliseconds; one that still runs long is
+// scanning a whole table and is cancelled before it can starve the database CPU.
+const SEARCH_TX_OPTIONS = { statementTimeoutMs: 5000 }
+const STATEMENT_CANCELED = '57014'
 
 // Run thunks with bounded concurrency, preserving result order.
 // `limit` caps how many DB connections are used at once so parallel search
@@ -584,6 +631,7 @@ router.get('/buscar',
       }
       const resultLimit = mode === 'exact' ? EXACT_RESULT_LIMIT : FLEXIBLE_RESULT_LIMIT
       const tokens = getSearchTokens(q)
+      const searchQuery = (text, params) => req.tQuery(text, params, SEARCH_TX_OPTIONS)
       const hasRastreoBoxType = await hasTableColumn(req.tQuery, 'rastreo_cajas', 'box_type')
       const rastreoMatchColumns = hasRastreoBoxType
         ? ['rc.box_code', 'rc.box_code_normalized', 'rc.box_type', 'ro.outbound_order_no']
@@ -607,16 +655,14 @@ router.get('/buscar',
       const rastreoWhere = mode === 'exact'
         ? buildExactOnlyWhere(rastreoMatchColumns, matchParams)
         : buildFlexibleMatchWhere(rastreoMatchColumns, matchParams)
-      const inboundWhere = mode === 'exact'
-        ? buildExactOnlyWhere(['il.custom_box_barcode', 'il.box_type', 'io.inbound_order_no'], matchParams)
-        : buildFlexibleMatchWhere(['il.custom_box_barcode', 'il.box_type', 'io.inbound_order_no'], matchParams)
+      const inboundWhere = buildInboundLinesWhere(mode, matchParams)
       const despOrdenesWhere = mode === 'exact'
         ? buildExactOnlyWhere(['dfo.outbound_order_no', 'df.folio_numero'], matchParams)
         : buildFlexibleMatchWhere(['dfo.outbound_order_no', 'df.folio_numero'], matchParams)
 
       const searchParams = [req.tenantId, tokens.exactVariants, tokens.compact, tokens.baseCompact, tokens.partialVariants]
       const flexibleSearchParams = [...searchParams, mode !== 'exact']
-      const invT = () => req.tQuery(
+      const invT = () => searchQuery(
           `SELECT s.barcode, s.sku, s.product_name, s.cell_no, s.available_stock,
                   s.status, s.created_at,
                   u.nombre_completo AS operador,
@@ -638,7 +684,7 @@ router.get('/buscar',
            LIMIT ${resultLimit}`,
           searchParams
         )
-        const invRegT = () => req.tQuery(
+        const invRegT = () => searchQuery(
           // sc.cell_no is the SKU's current/official stock cell (a snapshot of the inventory
           // list at scan time), not where this scan was actually registered. The session tracks
           // both: origin_location (free text — where the operator counted from) and ubicacion_id
@@ -667,7 +713,7 @@ router.get('/buscar',
            LIMIT ${resultLimit}`,
           searchParams
         )
-        const pickT = () => req.tQuery(
+        const pickT = () => searchQuery(
           `SELECT pe.scanned_code, pe.scan_result, pe.scanned_at AS created_at,
                   pe.normalized_code, pe.matched_box_type,
                   ps.outbound_order_no, ps.status AS session_status,
@@ -691,7 +737,7 @@ router.get('/buscar',
            LIMIT ${resultLimit}`,
           searchParams
         )
-        const pickStatusT = () => req.tQuery(
+        const pickStatusT = () => searchQuery(
           `SELECT
              pbs.box_code AS scanned_code,
              pbs.box_code AS normalized_code,
@@ -745,16 +791,16 @@ router.get('/buscar',
            LIMIT ${resultLimit}`,
           flexibleSearchParams
         )
-        const rastreoT = () => req.tQuery(
+        const rastreoT = () => searchQuery(
           `WITH inbound_xref AS (
              SELECT DISTINCT il.custom_box_barcode AS xref_barcode
              FROM inbound_lines il
              JOIN inbound_orders io ON io.id = il.order_id
              WHERE io.tenant_id = $1
-               AND (
-                 UPPER(COALESCE(il.box_type, '')) = ANY($2::text[])
-                 OR REGEXP_REPLACE(UPPER(COALESCE(il.box_type, '')), '[^A-Z0-9]', '', 'g') = $3
-               )
+               AND il.tenant_id = $1
+               -- UPPER(box_type) = ANY($2) is implied by the compact match; this form uses
+               -- idx_inbound_lines_box_type_compact (migration 129).
+               AND ${compactExpr('il.box_type')} = $3
                AND il.custom_box_barcode IS NOT NULL
            )
            SELECT rc.id, rc.box_code, rc.box_code_normalized, ${hasRastreoBoxType ? 'rc.box_type' : 'NULL::text AS box_type'}, rc.estado_caja, rc.ubicacion,
@@ -787,7 +833,7 @@ router.get('/buscar',
            LIMIT ${resultLimit}`,
           searchParams
         )
-        const inboundT = () => req.tQuery(
+        const inboundT = () => searchQuery(
           `WITH recepcion_matches AS (
              SELECT
                il.id::text AS id,
@@ -882,7 +928,7 @@ router.get('/buscar',
            LIMIT ${resultLimit}`,
           flexibleSearchParams
         )
-        const anormT = () => req.tQuery(
+        const anormT = () => searchQuery(
           `SELECT a.id, a.folio, a.codigo, a.descripcion, a.contenedor_orden,
                  a.nombre, a.proceso, a.cliente, a.almacen, a.sku, a.ubicacion,
                  ac.codigo AS codigo_anormalidad, ac.nombre_es AS tipo_anormalidad,
@@ -968,7 +1014,7 @@ router.get('/buscar',
            LIMIT ${resultLimit}`,
           flexibleSearchParams
         )
-        const despT = () => req.tQuery(
+        const despT = () => searchQuery(
           `SELECT dos.id, dos.codigo_caja, dos.matched_order_no, dos.created_at,
                   df.folio_numero,
                   dfo.outbound_order_no, dfo.cliente, dfo.destinatario,
@@ -1022,7 +1068,7 @@ router.get('/buscar',
            LIMIT ${resultLimit}`,
           flexibleSearchParams
         )
-        const despOrdenesT = () => req.tQuery(
+        const despOrdenesT = () => searchQuery(
           `SELECT dfo.id, dfo.outbound_order_no, dfo.cliente, dfo.destinatario, dfo.bultos, dfo.peso_kg,
                   dfo.estado AS orden_estado, dfo.notas, dfo.created_at,
                   df.folio_numero, df.estado AS folio_estado, df.fecha_salida,
@@ -1110,6 +1156,11 @@ router.get('/buscar',
       })
     } catch (err) {
       console.error('[rastreo.buscar]', err.message)
+      if (err.code === STATEMENT_CANCELED) {
+        // 408 (not 5xx): the client should not retry in a loop, and the frontend
+        // telemetry does not report 4xx, so a cancelled search adds no extra load.
+        return res.status(408).json({ error: 'La búsqueda tardó demasiado. Prueba con el código completo o en modo exacto.' })
+      }
       if (isDatabaseUnavailableError(err)) {
         return res.status(503).json({ error: 'Servicio no disponible, intenta de nuevo en unos segundos' })
       }

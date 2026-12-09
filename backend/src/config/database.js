@@ -141,12 +141,14 @@ export const getExportClient = () => exportPool.connect()
 
 // Execute a single query scoped to a tenant (SET LOCAL requires a transaction).
 // Retries once on pool checkout timeout (ECHECKOUTTIMEOUT) after a short delay.
-export async function tenantQuery(tenantId, text, params) {
+// options.statementTimeoutMs lets a route cap its own queries below the pool default
+// (a heavy search should be cancelled long before it can hog the database CPU).
+export async function tenantQuery(tenantId, text, params, options = POOL_TX_OPTIONS) {
   for (let attempt = 0; attempt <= 1; attempt++) {
     let client
     try {
       client = await pool.connect()
-      await beginTenantTransaction(client, tenantId, POOL_TX_OPTIONS)
+      await beginTenantTransaction(client, tenantId, options)
       const result = await client.query(text, params)
       await client.query('COMMIT')
       return result
@@ -201,8 +203,8 @@ export async function tenantTransaction(tenantId, cb) {
 export function tenantDB(req, res, next) {
   const tid = req.tenantId
 
-  req.tQuery = async (text, params) => {
-    return tenantQuery(tid, text, params)
+  req.tQuery = async (text, params, options) => {
+    return tenantQuery(tid, text, params, options)
   }
 
   req.tTransaction = async (cb) => {
