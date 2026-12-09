@@ -69,3 +69,65 @@ describe('tenantTransaction client release', () => {
     expect(client.release).toHaveBeenCalledWith()
   })
 })
+
+describe('guardTransactionRelease', () => {
+  const mk = (failRollback = false) => ({
+    release: vi.fn(),
+    query: vi.fn(async (sql) => {
+      if (failRollback && /^ROLLBACK/.test(sql)) throw new Error('dead')
+    }),
+  })
+  const tick = () => new Promise(r => setTimeout(r, 0))
+
+  it('rolls back an unfinished transaction before releasing', async () => {
+    const raw = mk()
+    const { guardTransactionRelease } = await import('../config/database.js')
+    const c = guardTransactionRelease(raw)
+    await c.query('SELECT 1')
+    c.release()
+    await tick()
+    expect(raw.query).toHaveBeenLastCalledWith('ROLLBACK')
+    expect(raw.release).toHaveBeenCalledTimes(1)
+    expect(raw.release).toHaveBeenCalledWith()
+  })
+
+  it('does not roll back after COMMIT', async () => {
+    const raw = mk()
+    const { guardTransactionRelease } = await import('../config/database.js')
+    const c = guardTransactionRelease(raw)
+    await c.query('COMMIT')
+    c.release()
+    expect(raw.query).toHaveBeenCalledTimes(1)
+    expect(raw.release).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not roll back after an explicit ROLLBACK, but does after a new BEGIN', async () => {
+    const raw = mk()
+    const { guardTransactionRelease } = await import('../config/database.js')
+    const c = guardTransactionRelease(raw)
+    await c.query('ROLLBACK')
+    await c.query('BEGIN')
+    c.release()
+    await tick()
+    expect(raw.query).toHaveBeenLastCalledWith('ROLLBACK')
+  })
+
+  it('destroys the client when the safety ROLLBACK fails', async () => {
+    const raw = mk(true)
+    const { guardTransactionRelease } = await import('../config/database.js')
+    const c = guardTransactionRelease(raw)
+    c.release()
+    await tick()
+    expect(raw.release).toHaveBeenCalledWith(true)
+  })
+
+  it('releases once even if called twice', async () => {
+    const raw = mk()
+    const { guardTransactionRelease } = await import('../config/database.js')
+    const c = guardTransactionRelease(raw)
+    await c.query('COMMIT')
+    c.release()
+    c.release()
+    expect(raw.release).toHaveBeenCalledTimes(2)
+  })
+})

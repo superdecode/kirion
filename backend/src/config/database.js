@@ -202,6 +202,57 @@ export function serializeClientQueries(client) {
   })
 }
 
+// Manual clients (req.tGetClient / tGetExportClient) leave COMMIT/ROLLBACK to the
+// route. Many routes `return res.status(4xx)` from inside the transaction, so
+// the client went back to the pool still "idle in transaction"; on a frozen
+// serverless instance that session then sits on a pooler slot until the DB
+// reaps it. This view tracks whether the transaction is still open and, on
+// release(), rolls it back first (or destroys the client if that fails).
+const TX_END_RE = /^\s*(COMMIT|ROLLBACK|END)\s*;?\s*$/i
+const TX_BEGIN_RE = /^\s*(BEGIN|START\s+TRANSACTION)\b/i
+
+export function guardTransactionRelease(client) {
+  let open = true
+  let released = false
+  const track = (args) => {
+    const first = args[0]
+    const text = typeof first === 'string' ? first : first?.text
+    if (typeof text !== 'string') return
+    if (TX_END_RE.test(text)) open = false
+    else if (TX_BEGIN_RE.test(text)) open = true
+  }
+  const release = (destroy) => {
+    if (released || destroy || !open) {
+      released = true
+      return client.release(destroy)
+    }
+    released = true
+    client.query('ROLLBACK').then(
+      () => client.release(),
+      () => client.release(true),
+    )
+  }
+  return new Proxy(client, {
+    get(target, prop) {
+      if (prop === 'release') return release
+      if (prop === 'query') {
+        return (...args) => {
+          const result = target.query(...args)
+          if (result && typeof result.then === 'function') {
+            return result.then(
+              (r) => { track(args); return r },
+              (e) => { track(args); throw e },
+            )
+          }
+          return result
+        }
+      }
+      const value = Reflect.get(target, prop, target)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+}
+
 // Run multiple statements in a transaction scoped to a tenant.
 // cb receives a client already configured with SET LOCAL app.tenant_id.
 // Retries the initial checkout once on ECHECKOUTTIMEOUT (see connectWithRetry).
@@ -258,7 +309,7 @@ export function tenantDB(req, res, next) {
       client.release()
       throw err
     }
-    return client
+    return guardTransactionRelease(client)
   }
 
   // Same as tGetClient but uses the no-timeout export pool.
@@ -270,7 +321,7 @@ export function tenantDB(req, res, next) {
       client.release()
       throw err
     }
-    return client
+    return guardTransactionRelease(client)
   }
 
   // Like tTransaction but uses the no-timeout export pool.
