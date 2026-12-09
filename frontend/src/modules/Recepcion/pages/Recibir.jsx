@@ -105,6 +105,7 @@ const DesktopOrdersPanel = memo(function DesktopOrdersPanel({
   t,
 }) {
   const navigate = useNavigate()
+  const queuedBoxes = useQueuedBoxCounts()
 
   const pageIds = useMemo(() => orders.map(o => o.id), [orders])
   const allChecked = pageIds.length > 0 && pageIds.every(id => selected.has(id))
@@ -267,7 +268,6 @@ const DesktopOrdersPanel = memo(function DesktopOrdersPanel({
 })
 
 export default function Recibir() {
-  const queuedBoxes = useQueuedBoxCounts()
   useRefreshWhenQueueDrains()
   const navigate = useNavigate()
   const qc = useQueryClient()

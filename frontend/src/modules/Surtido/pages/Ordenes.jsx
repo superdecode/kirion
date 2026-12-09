@@ -3186,6 +3186,7 @@ function WmsTable({ records, allFilteredObcs, trackingMap, surtidores, onAssign,
 }
 
 function ValidacionTable({ records, allFilteredObcs, wmsMap, surtidores, onView, onQuickEdit, onValidate, onStatusChange, onBulkAssign, onExportSelected, onExportAll, canQuickEdit, canValidate, canUpdateStatus, canExport, canAssign, t, page, totalPages, pageSize, total, onPageChange, onPageSizeChange }) {
+  const { data: moduleUsage } = useModuleUsage()
   const [selected, setSelected] = useState(new Set())
   const [editStatusObc, setEditStatusObc] = useState(null)
   const [bulkAssignOpen, setBulkAssignOpen] = useState(false)
