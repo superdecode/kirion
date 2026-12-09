@@ -2497,6 +2497,7 @@ export default {
     'connection.restored': 'Conexión restablecida',
     'connection.still_offline': 'Sigue sin conexión',
     'connection.degraded':  'Conexion inestable — puedes trabajar offline',
+    'connection.serverBusy': 'Servidor ocupado, se reintenta solo en unos segundos. Tus escaneos se guardan y se envían después.',
     'connection.manualOffline': 'Modo offline manual — los escaneos se guardan localmente',
     'connection.workOffline': 'Trabajar offline',
     'connection.goOnline': 'Volver online',

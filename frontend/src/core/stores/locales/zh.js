@@ -2598,6 +2598,7 @@ export default {
     'connection.waiting': '等待连接...',
     'connection.still_offline': '仍处于离线状态',
     'connection.degraded':  '连接不稳定 — 可切换为离线作业',
+    'connection.serverBusy': '服务器繁忙，几秒后自动重试。扫描记录会先保存，稍后上传。',
     'connection.manualOffline': '离线作业模式 — 扫描将保存在本地',
     'connection.workOffline': '离线作业',
     'connection.goOnline': '恢复在线',

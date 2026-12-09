@@ -27,6 +27,9 @@ export default function ConnectionBanner() {
   const syncing = useOfflineStore((s) => s.syncing)
   const syncError = useOfflineStore((s) => s.lastSyncError)
   const degraded = status === 'online' && quality === 'degraded'
+  // The server answered 502/503/504: it is saturated, not the operator's network.
+  const connectionIssue = useOfflineStore((s) => s.lastConnectionIssue)
+  const serverBusy = degraded && connectionIssue === 'server_unavailable'
   // Rejected (dead letter) and other-user items must stay reachable until the user decides.
   const { total: attentionCount } = usePendingItems()
   const [pendingOpen, setPendingOpen] = useState(false)
@@ -121,6 +124,7 @@ export default function ConnectionBanner() {
             <span className="truncate flex-1 min-w-0" title={syncError || undefined}>
               {status === 'offline'
                 ? (manualOffline ? t('connection.manualOffline') : t('connection.offline'))
+                : serverBusy ? t('connection.serverBusy')
                 : degraded ? t('connection.degraded')
                 : syncError ? `${t('connection.syncError')}${syncError}`
                 : (attentionCount > 0 && queueLen === 0) ? t('connection.rejectedNotice')

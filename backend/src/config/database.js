@@ -117,10 +117,19 @@ exportPool.on('error', (err) => console.error('❌ export pool idle error:', err
 
 // BEGIN + SET LOCAL in a single simple-query round trip (was two). Runs on every
 // tenant-scoped request, so on a remote database this saves one network hop each.
-async function beginTenantTransaction(client, tenantId) {
+//
+// statementTimeoutMs, when given, is applied with SET LOCAL as well. A transaction-mode pooler
+// (Supabase port 6543) does not reliably carry the connection-level statement_timeout, while a
+// transaction-scoped setting always works. Omitted for the export pool, which must stay uncapped.
+async function beginTenantTransaction(client, tenantId, { statementTimeoutMs } = {}) {
   assertTenantId(tenantId)
-  await client.query(`BEGIN; SET LOCAL app.tenant_id = '${tenantId}'`)
+  const timeout = Number.isInteger(statementTimeoutMs) && statementTimeoutMs > 0
+    ? `; SET LOCAL statement_timeout = ${statementTimeoutMs}`
+    : ''
+  await client.query(`BEGIN; SET LOCAL app.tenant_id = '${tenantId}'${timeout}`)
 }
+
+const POOL_TX_OPTIONS = { statementTimeoutMs: DB_STATEMENT_TIMEOUT_MS }
 
 export const query = (text, params) => pool.query(text, params)
 
@@ -137,7 +146,7 @@ export async function tenantQuery(tenantId, text, params) {
     let client
     try {
       client = await pool.connect()
-      await beginTenantTransaction(client, tenantId)
+      await beginTenantTransaction(client, tenantId, POOL_TX_OPTIONS)
       const result = await client.query(text, params)
       await client.query('COMMIT')
       return result
@@ -164,7 +173,7 @@ export async function tenantQuery(tenantId, text, params) {
 export async function tenantTransaction(tenantId, cb) {
   const client = await connectWithRetry(pool)
   try {
-    await beginTenantTransaction(client, tenantId)
+    await beginTenantTransaction(client, tenantId, POOL_TX_OPTIONS)
     const result = await cb(client)
     await client.query('COMMIT')
     return result
@@ -207,7 +216,7 @@ export function tenantDB(req, res, next) {
   req.tGetClient = async () => {
     const client = await connectWithRetry(pool)
     try {
-      await beginTenantTransaction(client, tid)
+      await beginTenantTransaction(client, tid, POOL_TX_OPTIONS)
     } catch (err) {
       client.release()
       throw err

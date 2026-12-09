@@ -1,4 +1,4 @@
-import { vi, describe, it, expect, beforeEach } from 'vitest'
+import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest'
 
 vi.mock('../config/database.js', () => ({
   isDatabaseUnavailableError: vi.fn((error) => error?.code === 'ECHECKOUTTIMEOUT'),
@@ -127,6 +127,51 @@ describe('tenantContext', () => {
 
     expect(failed._status).toBe(503)
     expect(next).toHaveBeenCalled()
+  })
+
+  describe('when the database cannot answer after a successful lookup', () => {
+    const unavailable = () => Object.assign(new Error('pool exhausted'), { code: 'ECHECKOUTTIMEOUT' })
+
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }) })
+    afterEach(() => { vi.useRealTimers() })
+
+    it('serves the last known tenant once the cache TTL has passed', async () => {
+      query.mockResolvedValueOnce({ rows: [TENANT] })
+      await tenantContext(makeReq(), makeRes(), vi.fn())
+
+      vi.setSystemTime(Date.now() + 60_000)
+      query.mockRejectedValueOnce(unavailable())
+      const req = makeReq()
+      const next = vi.fn()
+      await tenantContext(req, makeRes(), next)
+
+      expect(next).toHaveBeenCalled()
+      expect(req.tenantId).toBe('tenant-uuid-1')
+    })
+
+    it('still blocks a tenant that was suspended in the stored copy', async () => {
+      query.mockResolvedValueOnce({ rows: [{ ...TENANT, status: 'suspended' }] })
+      await tenantContext(makeReq(), makeRes(), vi.fn())
+
+      vi.setSystemTime(Date.now() + 60_000)
+      query.mockRejectedValueOnce(unavailable())
+      const res = makeRes()
+      await tenantContext(makeReq(), res, vi.fn())
+
+      expect(res._status).toBe(403)
+    })
+
+    it('gives up on the stored copy after its maximum age', async () => {
+      query.mockResolvedValueOnce({ rows: [TENANT] })
+      await tenantContext(makeReq(), makeRes(), vi.fn())
+
+      vi.setSystemTime(Date.now() + 11 * 60_000)
+      query.mockRejectedValueOnce(unavailable())
+      const res = makeRes()
+      await tenantContext(makeReq(), res, vi.fn())
+
+      expect(res._status).toBe(503)
+    })
   })
 
   it('returns 400 when no tenant can be identified', async () => {

@@ -999,9 +999,7 @@ router.get('/scan-sessions',
       // The count query only needs the stats join when the effective-status filter
       // above references stats.total_scanned — skip it otherwise.
       const countStatsJoin = status ? `LEFT JOIN ${statsSubquery} ON stats.session_id = s.id` : ''
-      const [sessionsRes, countRes] = await req.tTransaction((client) => Promise.all([
-        client.query(
-          `SELECT s.*, ${importedSessionExpression} AS is_imported,
+      const legacySql = `SELECT s.*, ${importedSessionExpression} AS is_imported,
                   COALESCE(stats.total_scanned, 0) AS total_scanned,
                   COALESCE(rejected_stats.total_rejected, 0) AS total_rejected,
                   scan_times.first_scan_at,
@@ -1045,19 +1043,54 @@ router.get('/scan-sessions',
            LEFT JOIN usuarios u ON u.id = s.operator_id AND u.tenant_id = s.tenant_id
            WHERE ${where}
            ORDER BY ${sortCol} ${sortDir} NULLS LAST, s.id DESC
-           LIMIT $${p} OFFSET $${p + 1}`,
-          [...params, limit, offset]
-        ),
-        client.query(
+           LIMIT $${p} OFFSET $${p + 1}`
+      // Totals per session are looked up only for the rows of the requested page (through the
+      // existing pick_events(session_id) index) instead of aggregating the whole tenant's events
+      // first. Valid only when neither the filter nor the ordering needs those totals.
+      const pageOrderBy = `${sortCol} ${sortDir} NULLS LAST, s.id DESC`
+      const pagedSql = `WITH page AS (
+           SELECT s.*, u.nombre_completo AS operator_nombre,
+                  ROW_NUMBER() OVER (ORDER BY ${pageOrderBy}) AS _rn
+           FROM pick_sessions s
+           LEFT JOIN usuarios u ON u.id = s.operator_id AND u.tenant_id = s.tenant_id
+           WHERE ${where}
+           ORDER BY _rn
+           LIMIT $${p} OFFSET $${p + 1}
+         )
+         SELECT s.*, ${importedSessionExpression} AS is_imported,
+                COALESCE(ev.total_scanned, 0) AS total_scanned,
+                COALESCE(ev.total_rejected, 0) AS total_rejected,
+                ev.first_scan_at,
+                ev.last_scan_at,
+                EXISTS (SELECT 1 FROM pick_box_status pbs WHERE pbs.tenant_id = s.tenant_id AND pbs.outbound_order_no = s.outbound_order_no AND pbs.estado = 'faltante') AS tiene_faltantes,
+                EXISTS (SELECT 1 FROM pick_box_status pbs WHERE pbs.tenant_id = s.tenant_id AND pbs.outbound_order_no = s.outbound_order_no AND pbs.estado = 'anormalidad') AS tiene_anormalidades,
+                EXISTS (SELECT 1 FROM pick_box_status pbs WHERE pbs.tenant_id = s.tenant_id AND pbs.outbound_order_no = s.outbound_order_no AND pbs.estado = 'reparacion') AS tiene_reparacion,
+                EXISTS (SELECT 1 FROM pick_box_status pbs WHERE pbs.tenant_id = s.tenant_id AND pbs.outbound_order_no = s.outbound_order_no AND pbs.estado = 'rastreo') AS tiene_rastreo
+         FROM page s
+         LEFT JOIN LATERAL (
+           SELECT SUM(COALESCE(quantity, 1)) FILTER (WHERE scan_result = 'ok') AS total_scanned,
+                  COUNT(*) FILTER (WHERE scan_result <> 'ok') AS total_rejected,
+                  MIN(scanned_at) AS first_scan_at,
+                  MAX(scanned_at) AS last_scan_at
+           FROM pick_events
+           WHERE session_id = s.id AND tenant_id = $1
+         ) ev ON true
+         ORDER BY s._rn`
+      const usePagedQuery = !status && sort !== 'duration' && sort !== 'total_scanned'
+      // Sequential: both statements share one client, which runs them one after the other anyway.
+      const [sessionsRes, countRes] = await req.tTransaction(async (client) => {
+        const sessions = await client.query(usePagedQuery ? pagedSql : legacySql, [...params, limit, offset])
+        const count = await client.query(
           `SELECT COUNT(*) as total FROM pick_sessions s ${countStatsJoin} WHERE ${where}`,
           params
-        ),
-      ]))
+        )
+        return [sessions, count]
+      })
 
       res.json({
         success: true,
         data: {
-          records: sessionsRes.rows,
+          records: usePagedQuery ? sessionsRes.rows.map(({ _rn, ...row }) => row) : sessionsRes.rows,
           total: parseInt(countRes.rows[0].total),
           page: parseInt(page),
           pageSize: limit,

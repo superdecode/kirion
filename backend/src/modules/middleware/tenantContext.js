@@ -15,8 +15,26 @@ const ttlFromEnv = parseInt(process.env.TENANT_CACHE_TTL_MS, 10)
 const TENANT_CACHE_TTL_MS = Number.isFinite(ttlFromEnv) && ttlFromEnv >= 0 ? ttlFromEnv : 30000
 const tenantCache = createTtlCache(TENANT_CACHE_TTL_MS)
 
+// Last successful lookup per key, kept past the TTL. When the database cannot answer
+// (pool exhausted, pooler blip) the tenant is served from here instead of failing every
+// request with a 503: the row it holds (status, plan) changes rarely, and a suspension
+// still applies from the stored copy. Bounded so a long outage cannot pin stale data.
+const STALE_TENANT_MAX_AGE_MS = parseInt(process.env.TENANT_STALE_MAX_AGE_MS, 10) || 10 * 60 * 1000
+const lastGoodTenant = new Map()
+
 export function clearTenantCache() {
   tenantCache.clear()
+  lastGoodTenant.clear()
+}
+
+function staleTenant(cacheKey) {
+  const entry = lastGoodTenant.get(cacheKey)
+  if (!entry) return undefined
+  if (Date.now() - entry.at > STALE_TENANT_MAX_AGE_MS) {
+    lastGoodTenant.delete(cacheKey)
+    return undefined
+  }
+  return entry.tenant
 }
 
 function sleep(ms) {
@@ -123,20 +141,32 @@ export async function tenantContext(req, res, next) {
 
     let tenant = tenantCache.get(cacheKey)
     if (!tenant) {
-      const result = await queryTenantWithRetry(
-        byId
-          ? 'SELECT id, slug, status, trial_expires_at, subscription_expires_at, current_plan_id FROM tenants WHERE id = $1 LIMIT 1'
-          : 'SELECT id, slug, status, trial_expires_at, subscription_expires_at, current_plan_id FROM tenants WHERE slug = $1 LIMIT 1',
-        [tenantParam]
-      )
-
-      if (result.rows.length === 0) {
-        return res.status(404).json({ error: 'Tenant no encontrado' })
+      let result
+      try {
+        result = await queryTenantWithRetry(
+          byId
+            ? 'SELECT id, slug, status, trial_expires_at, subscription_expires_at, current_plan_id FROM tenants WHERE id = $1 LIMIT 1'
+            : 'SELECT id, slug, status, trial_expires_at, subscription_expires_at, current_plan_id FROM tenants WHERE slug = $1 LIMIT 1',
+          [tenantParam]
+        )
+      } catch (lookupError) {
+        const stale = isDatabaseUnavailableError(lookupError) ? staleTenant(cacheKey) : undefined
+        if (!stale) throw lookupError
+        console.warn('[tenantContext] DB unavailable, using last known tenant:', lookupError.message)
+        // Retried on the next request once the database answers again.
+        tenant = stale
       }
 
-      // Frozen: the same object is shared as req.tenant across cached requests.
-      tenant = Object.freeze({ ...result.rows[0] })
-      tenantCache.set(cacheKey, tenant)
+      if (!tenant) {
+        if (result.rows.length === 0) {
+          return res.status(404).json({ error: 'Tenant no encontrado' })
+        }
+
+        // Frozen: the same object is shared as req.tenant across cached requests.
+        tenant = Object.freeze({ ...result.rows[0] })
+        tenantCache.set(cacheKey, tenant)
+        lastGoodTenant.set(cacheKey, { tenant, at: Date.now() })
+      }
     }
 
     if (BLOCKED_STATUSES.has(tenant.status)) {

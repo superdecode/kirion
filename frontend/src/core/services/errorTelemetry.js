@@ -94,10 +94,16 @@ export function captureErrorEvent(input = {}) {
   }).catch(() => {})
 }
 
+// The server answered "cannot serve right now" (pool or gateway saturated). Reporting
+// each one adds a request per failed call to the very service that is overloaded, and
+// Vercel already logs these; a tab polling during an outage turned one incident into a flood.
+const CAPACITY_STATUSES = new Set([502, 503, 504])
+
 export function captureApiError(error) {
   const status = error?.response?.status || null
   const isNetwork = !error?.response
   if (!isNetwork && status < 500) return
+  if (CAPACITY_STATUSES.has(status)) return
 
   captureErrorEvent({
     source: 'api',
