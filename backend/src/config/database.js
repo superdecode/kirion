@@ -169,6 +169,28 @@ export async function tenantQuery(tenantId, text, params, options = POOL_TX_OPTI
   }
 }
 
+// pg queues a second client.query() issued while one is running and warns
+// ("client.query() when already executing"; an error in pg 9). Routes do
+// Promise.all([client.query(...), client.query(...)]) inside transactions, so
+// hand callbacks a view of the client whose queries run strictly one at a time.
+// A failed query does not block the ones queued behind it: they run and fail
+// on their own inside the aborted transaction, as they would without the chain.
+export function serializeClientQueries(client) {
+  let tail = Promise.resolve()
+  const query = (...args) => {
+    const run = tail.then(() => client.query(...args))
+    tail = run.catch(() => {})
+    return run
+  }
+  return new Proxy(client, {
+    get(target, prop) {
+      if (prop === 'query') return query
+      const value = Reflect.get(target, prop, target)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+}
+
 // Run multiple statements in a transaction scoped to a tenant.
 // cb receives a client already configured with SET LOCAL app.tenant_id.
 // Retries the initial checkout once on ECHECKOUTTIMEOUT (see connectWithRetry).
@@ -176,7 +198,7 @@ export async function tenantTransaction(tenantId, cb) {
   const client = await connectWithRetry(pool)
   try {
     await beginTenantTransaction(client, tenantId, POOL_TX_OPTIONS)
-    const result = await cb(client)
+    const result = await cb(serializeClientQueries(client))
     await client.query('COMMIT')
     return result
   } catch (err) {
@@ -244,7 +266,7 @@ export function tenantDB(req, res, next) {
     const client = await exportPool.connect()
     try {
       await beginTenantTransaction(client, tid)
-      const result = await cb(client)
+      const result = await cb(serializeClientQueries(client))
       await client.query('COMMIT')
       return result
     } catch (err) {
