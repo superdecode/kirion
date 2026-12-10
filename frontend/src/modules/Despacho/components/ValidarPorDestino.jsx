@@ -8,6 +8,7 @@ import {
 } from 'lucide-react'
 import ScanInputBar from '../../Shared/Wms/ScanInputBar'
 import { useOfflineStore } from '../../../core/stores/offlineStore'
+import { SCAN_POLL_MS } from '../../../core/constants/queryConfig'
 import { keepOnScreenWhenOffline } from '../../../core/services/offlineQueryGuard'
 import Modal from '../../../core/components/common/Modal'
 import LoadingSpinner from '../../../core/components/common/LoadingSpinner'
@@ -325,7 +326,7 @@ export default function ValidarPorDestino({ folioId }) {
     retry: (count, err) => !!err?.response && err.response.status !== 503 && count < 1,
     staleTime: 10_000,
     // Skip polling while a scan is in flight or while the device/backend is unreachable.
-    refetchInterval: (addScanPendingCount > 0 || connectionDown) ? false : 30_000,
+    refetchInterval: (addScanPendingCount > 0 || connectionDown) ? false : SCAN_POLL_MS.DESPACHO_SCANS,
   })
 
   const folio = folioData?.folio

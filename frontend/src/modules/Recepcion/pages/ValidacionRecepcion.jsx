@@ -26,7 +26,7 @@ import { validationLimits, fetchValidationSummary, fetchValidationLines, fetchVa
 import { useRecepcionEscanearStore } from '../stores/recepcionEscanearStore'
 import { extractBaseCode } from '../../Shared/Wms/extractBaseCode'
 import { generateCodeVariations, normalizeScanCode } from '../../Shared/Wms/normalizeCode'
-import { STALE } from '../../../core/constants/queryConfig'
+import { STALE, SCAN_POLL_MS } from '../../../core/constants/queryConfig'
 import { pickScanLine } from '../utils/scanLineSelection'
 import { applyLocalValidationsToLines, createVariantIndexCache } from '../utils/scanIndexing'
 
@@ -328,7 +328,7 @@ export default function ValidacionRecepcion({ orderId: propOrderId, initialOrder
     enabled: canQueryRecepcion,
     retry: false,
     staleTime: STALE.FROZEN,
-    refetchInterval: canQueryRecepcion && scanning && !isOffline ? 15000 : false,
+    refetchInterval: canQueryRecepcion && scanning && !isOffline ? SCAN_POLL_MS.RECEPCION_LINES : false,
     refetchIntervalInBackground: false,
   })
   const queriedOrderData = orderLinesData?.order ? orderLinesData : orderSummaryData
@@ -354,7 +354,7 @@ export default function ValidacionRecepcion({ orderId: propOrderId, initialOrder
     enabled: canQueryRecepcion,
     retry: false,
     staleTime: STALE.DEFAULT,
-    refetchInterval: canQueryRecepcion && scanning && !isOffline ? 20000 : false,
+    refetchInterval: canQueryRecepcion && scanning && !isOffline ? SCAN_POLL_MS.RECEPCION_EVENTS : false,
     refetchIntervalInBackground: false,
   })
   const serverEvents = eventsData?.events ?? NO_EVENTS
