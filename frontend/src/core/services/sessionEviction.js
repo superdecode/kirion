@@ -4,6 +4,9 @@ export const POLL_EVICTING_MS = 10_000
 export const FLUSH_TIMEOUT_MS = 20_000
 export const SHARED_NOTICE_INTERVAL_MS = 120_000
 export const SHARED_NOTICE_CHECK_MS = 5_000
+// The reminder waits for this much silence (no keys, taps or clicks) so it never covers
+// the screen while someone is scanning; it appears once they stop.
+export const SHARED_QUIET_MS = 8_000
 export const SHARED_COUNT_KEY = 'wms-shared-notice-count'
 export const SHARED_LOCK_FIRST_S = 5
 export const SHARED_LOCK_MAX_S = 60
@@ -44,9 +47,17 @@ export function decideAtDeadline({ pending }) {
   return pending > 0 ? 'hold' : 'logout'
 }
 
-/** The reminder shows as soon as the account is shared, then again every interval after it is dismissed. */
-export function shouldShowSharedNotice({ shared, visible, lastDismissedAt, now, intervalMs = SHARED_NOTICE_INTERVAL_MS }) {
-  return Boolean(shared) && !visible && now - lastDismissedAt >= intervalMs
+/**
+ * The reminder shows as soon as the account is shared, then again every interval after it
+ * is dismissed, but only once the user has stopped working for `quietMs` (no scan in progress).
+ */
+export function shouldShowSharedNotice({
+  shared, visible, lastDismissedAt, now, lastActivityAt = 0,
+  intervalMs = SHARED_NOTICE_INTERVAL_MS, quietMs = SHARED_QUIET_MS,
+}) {
+  return Boolean(shared) && !visible
+    && now - lastDismissedAt >= intervalMs
+    && now - lastActivityAt >= quietMs
 }
 
 /**

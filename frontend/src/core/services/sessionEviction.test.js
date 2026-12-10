@@ -45,6 +45,11 @@ describe('sessionEviction helpers', () => {
       expect(shouldShowSharedNotice({ ...base, lastDismissedAt: 1_000_000 - 119_000 })).toBe(false)
       expect(shouldShowSharedNotice({ ...base, lastDismissedAt: 1_000_000 - 120_000 })).toBe(true)
     })
+    it('holds back while a scan or any input is in progress and shows once it stops', () => {
+      expect(shouldShowSharedNotice({ ...base, lastActivityAt: 1_000_000 - 2_000 })).toBe(false)
+      expect(shouldShowSharedNotice({ ...base, lastActivityAt: 1_000_000 - 7_999 })).toBe(false)
+      expect(shouldShowSharedNotice({ ...base, lastActivityAt: 1_000_000 - 8_000 })).toBe(true)
+    })
     it('never shows when the account is not shared or it is already visible', () => {
       expect(shouldShowSharedNotice({ ...base, shared: false })).toBe(false)
       expect(shouldShowSharedNotice({ ...base, visible: true })).toBe(false)

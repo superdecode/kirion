@@ -47,6 +47,7 @@ export function useSessionEviction() {
   const sharedRef = useRef(false)
   const noticeVisibleRef = useRef(false)
   const lastDismissedRef = useRef(0)
+  const lastActivityRef = useRef(0)
   const [notice, setNotice] = useState({ lockSeconds: 0, shownAt: 0 })
   const deadlineRef = useRef(null)
   const flushedRef = useRef(false)
@@ -121,7 +122,7 @@ export function useSessionEviction() {
         writeShownCount(0) // no longer shared: the next reminder starts at the shortest lock
       } else if (shouldShowSharedNotice({
         shared: sharedRef.current, visible: noticeVisibleRef.current,
-        lastDismissedAt: lastDismissedRef.current, now: Date.now(),
+        lastDismissedAt: lastDismissedRef.current, now: Date.now(), lastActivityAt: lastActivityRef.current,
       })) {
         const timesShown = readShownCount() + 1
         writeShownCount(timesShown)
@@ -131,6 +132,15 @@ export function useSessionEviction() {
       }
     }, SHARED_NOTICE_CHECK_MS)
     return () => clearInterval(id)
+  }, [isAuthenticated])
+
+  // Any key (a scanner types like a keyboard), tap or click counts as "working".
+  useEffect(() => {
+    if (!isAuthenticated) return undefined
+    const mark = () => { lastActivityRef.current = Date.now() }
+    const events = ['keydown', 'pointerdown', 'touchstart']
+    events.forEach((e) => window.addEventListener(e, mark, { capture: true, passive: true }))
+    return () => events.forEach((e) => window.removeEventListener(e, mark, { capture: true }))
   }, [isAuthenticated])
 
   const dismissNotice = useCallback(() => {
