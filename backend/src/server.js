@@ -163,6 +163,7 @@ const generalLimiter = rateLimit({
   skip: (req) =>
     req.originalUrl?.startsWith('/api/recepcion') ||
     req.originalUrl?.startsWith('/api/auth/me') ||
+    req.originalUrl?.startsWith('/api/auth/session-status') ||
     req.originalUrl?.startsWith('/api/public') ||
     req.originalUrl?.startsWith('/api/dropscan'),
   message: { error: 'Demasiadas solicitudes, intenta más tarde' }

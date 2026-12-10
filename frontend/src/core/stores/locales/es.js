@@ -2,6 +2,11 @@
 export default {
     // General
     'app.name': 'Kirion',
+    'session.evict.title': 'Tu cuenta se abrió en otro equipo',
+    'session.evict.body': 'Por seguridad solo se permite un equipo por usuario. Esta sesión se cerrará automáticamente.',
+    'session.evict.hint': 'Tus escaneos pendientes se envían ahora. Termina lo que estás haciendo antes de que llegue a cero.',
+    'session.evict.now': 'Cerrar sesión ahora',
+    'session.replaced': 'Tu sesión se cerró porque tu cuenta se abrió en otro equipo.',
     'app.subtitle': 'WMS Auxiliar',
     'app.version': 'V1.0.0',
     'common.search': 'Buscar',

@@ -6,6 +6,7 @@ import SubscriptionGuard from '../common/SubscriptionGuard'
 import OnboardingTour from './OnboardingTour'
 import WelcomeModal, { AutoTourLauncher } from './WelcomeModal'
 import BugReportButton from '../common/BugReportButton'
+import SessionEvictionModal from '../common/SessionEvictionModal'
 import { useOnlineStatus } from '../../hooks/useOnlineStatus'
 import { usePermissionSync } from '../../hooks/usePermissionSync'
 import { useNavStore } from '../../stores/navStore'
@@ -42,6 +43,7 @@ export default function MainLayout() {
       <WelcomeModal />
       <AutoTourLauncher />
       <BugReportButton />
+      <SessionEvictionModal />
     </div>
   )
 }

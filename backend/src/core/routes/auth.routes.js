@@ -6,6 +6,7 @@ import env from '../../config/env.js'
 import { isDatabaseUnavailableError, query, tenantQuery } from '../../config/database.js'
 import { authenticateToken, auditLog } from '../../shared/middleware/auth.js'
 import { forgetAuthEntries } from '../../shared/middleware/authCache.js'
+import { sessionMode, isExemptFromSingleSession, registerLogin, getSessionStatus, endSession } from '../services/sessionRegistry.js'
 import { normalizeLevel } from '../../shared/middleware/permissions.js'
 import { ALL_MODULE_CODES } from '../../shared/constants/moduleCatalog.js'
 
@@ -284,7 +285,24 @@ router.post('/login', async (req, res) => {
 
     const token = jwt.sign(payload, env.JWT_SECRET, { expiresIn: env.JWT_EXPIRES_IN })
 
-    await auditLog(req, 'LOGIN', 'usuario', user.id, { email: user.email, rol: user.rol_nombre, tenant_id: tenant.id })
+    // Session registry must never block a login (e.g. migration 130 not applied yet).
+    let sessionInfo = { others: 0, evicting: 0 }
+    try {
+      const deviceId = typeof req.body.device_id === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(req.body.device_id)
+        ? req.body.device_id : null
+      sessionInfo = await registerLogin(query, {
+        jti, tenantId: tenant.id, userId: user.id, deviceId,
+        ip: req.ip, userAgent: req.get('user-agent'),
+        mode: sessionMode(), exempt: isExemptFromSingleSession(user),
+      })
+    } catch (error) {
+      console.error('[auth] session registry failed:', error.message)
+    }
+
+    await auditLog(req, 'LOGIN', 'usuario', user.id, {
+      email: user.email, rol: user.rol_nombre, tenant_id: tenant.id,
+      other_active_devices: sessionInfo.others, evicting_devices: sessionInfo.evicting,
+    })
 
     res.json({
       success: true,
@@ -536,6 +554,20 @@ router.put('/tour-complete', authenticateToken, async (req, res) => {
   }
 })
 
+// GET /api/auth/session-status
+// Heartbeat and eviction status of this device's session. Never fails the caller: any
+// error reads as "ok" so a database hiccup cannot sign people out.
+router.get('/session-status', authenticateToken, async (req, res) => {
+  res.set('Cache-Control', 'no-store')
+  if (sessionMode() === 'off' || !req.user.jti) return res.json({ state: 'ok', secondsLeft: null })
+  try {
+    res.json(await getSessionStatus(query, req.user.jti))
+  } catch (error) {
+    console.error('[auth] session-status failed:', error.message)
+    res.json({ state: 'ok', secondsLeft: null })
+  }
+})
+
 // POST /api/auth/logout
 router.post('/logout', authenticateToken, async (req, res) => {
   try {
@@ -548,6 +580,7 @@ router.post('/logout', authenticateToken, async (req, res) => {
         [req.user.jti, req.user.id, expiresAt]
       )
     }
+    if (req.user.jti) await endSession(query, req.user.jti).catch(() => {})
     // Cleanup expired tokens opportunistically (1 in 10 chance)
     if (Math.random() < 0.1) {
       query('DELETE FROM token_blacklist WHERE expires_at < CURRENT_TIMESTAMP').catch(() => {})

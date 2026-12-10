@@ -5,6 +5,7 @@ import { mockLogin, mockAuthMe } from '../services/mockAuth.js'
 import { setTimezone } from '../utils/dateFormat.js'
 import { clearSnapshots } from '../offline/clearSnapshots.js'
 import { ensureSnapshotOwner } from '../offline/snapshotOwner.js'
+import { getDeviceId } from '../services/deviceId'
 import { setCurrentOwnerGetter, normalizeOwner, hasPendingOwnItems } from '../offline/currentOwner.js'
 
 /**
@@ -175,7 +176,7 @@ export const useAuthStore = create(
           }
           
           // API real
-          const { data } = await api.post('/auth/login', { email, password }, { timeout: 30000 })
+          const { data } = await api.post('/auth/login', { email, password, device_id: getDeviceId() }, { timeout: 30000 })
           if (data.user?.zona_horaria) setTimezone(data.user.zona_horaria)
           // A different user must never see the previous user's stored snapshots.
           await ensureSnapshotOwner(normalizeOwner(data.user))

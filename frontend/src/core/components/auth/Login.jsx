@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useAuthStore } from '../../stores/authStore'
+import { REPLACED_NOTICE_KEY } from '../../services/sessionEviction'
 import { useI18nStore } from '../../stores/i18nStore'
 import { Eye, EyeOff, Loader2 } from 'lucide-react'
 
@@ -29,6 +30,13 @@ export default function Login() {
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
+  const [notice] = useState(() => {
+    try {
+      const flag = localStorage.getItem(REPLACED_NOTICE_KEY)
+      if (flag) localStorage.removeItem(REPLACED_NOTICE_KEY)
+      return Boolean(flag)
+    } catch { return false }
+  })
   const { login, isLoading } = useAuthStore()
   const { t } = useI18nStore()
   const navigate = useNavigate()
@@ -79,6 +87,11 @@ export default function Login() {
             animate={{ opacity: 1 }}
             transition={{ duration: 0.4, delay: 0.35 }}
           >
+            {notice && !error && (
+              <div className="p-3 rounded-xl bg-warm-50 border border-warm-200 text-warm-700 text-sm">
+                {t('session.replaced')}
+              </div>
+            )}
             <AnimatePresence>
               {error && (
                 <motion.div
