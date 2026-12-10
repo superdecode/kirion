@@ -1,3 +1,4 @@
+import { readValidationPulse } from '../utils/validationPulse.js'
 import { Router } from 'express'
 import { isDatabaseUnavailableError } from '../../../config/database.js'
 import { authenticateToken, loadFullUser } from '../../../shared/middleware/auth.js'
@@ -324,6 +325,26 @@ router.post('/orders/:id/scan',
         error: 'Error al procesar escaneo',
         detalle: err.message || 'Error interno no especificado',
       })
+    }
+  }
+)
+
+// GET /orders/:id/validation-pulse — count + digest of what OTHER operators did on this
+// order, so the validation screen downloads lines/events only when they changed.
+router.get('/orders/:id/validation-pulse',
+  authenticateToken, loadFullUser,
+  requirePermission('recepcion.validacion', 'ver'),
+  async (req, res) => {
+    try {
+      const pulse = await readValidationPulse(req.tQuery, {
+        tenantId: req.tenantId,
+        orderId: req.params.id,
+        userId: req.user.id,
+      })
+      res.set('Cache-Control', 'no-store').json(pulse)
+    } catch (error) {
+      console.error('Validation pulse error:', error.message)
+      res.status(500).json({ error: 'Error consultando cambios de la orden' })
     }
   }
 )

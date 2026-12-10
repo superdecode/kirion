@@ -166,6 +166,9 @@ export const getFolioScans = (id) => {
   return cachedGet(folioScansSnapshotKey(id), () => api.get(`/despacho/folios/${id}/scans`).then(r => r.data), onlyWhenOffline())
 }
 
+// Few-byte probe of what OTHER operators did on this folio (count + digest).
+export const getFolioScansPulse = (id) => api.get(`/despacho/folios/${id}/scans/pulse`).then(r => r.data)
+
 export const addFolioScan = serverOnly((id, body) =>
   api.post(`/despacho/folios/${id}/scans`, body).then(r => r.data))
 

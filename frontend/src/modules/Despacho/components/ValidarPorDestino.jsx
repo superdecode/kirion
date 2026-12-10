@@ -8,7 +8,9 @@ import {
 } from 'lucide-react'
 import ScanInputBar from '../../Shared/Wms/ScanInputBar'
 import { useOfflineStore } from '../../../core/stores/offlineStore'
-import { SCAN_POLL_MS } from '../../../core/constants/queryConfig'
+import { SCAN_PULSE_MS } from '../../../core/constants/queryConfig'
+import { createPulseTracker, fetchWithPulseBaseline } from '../../../core/services/pulseTracker'
+import { usePulseSync } from '../../../core/hooks/usePulseSync'
 import { keepOnScreenWhenOffline } from '../../../core/services/offlineQueryGuard'
 import Modal from '../../../core/components/common/Modal'
 import LoadingSpinner from '../../../core/components/common/LoadingSpinner'
@@ -23,6 +25,7 @@ import { orderNeedsProductLabel, productSkuCandidates, matchesProductSku } from 
 import {
   getFolio, getFolioScans, addFolioScan, deleteFolioScan,
   moveFolioScanTarima, setFolioScanSku, cerrarFolio, cancelarFolio, getOutboundList, removeDestinationOrder, addOrder, findOrderByBarcode,
+  getFolioScansPulse,
 } from '../services/despachoService'
 import { getOutboundDetail } from '../../WmsHub/services/googleSheetsService'
 import OfflineBlockedModal from '../../../core/components/common/OfflineBlockedModal'
@@ -295,6 +298,8 @@ export default function ValidarPorDestino({ folioId }) {
   // A folio created offline has no server id yet: its scans always queue
   const isTempFolio = isOfflineFolioId(folioId)
   const isOffline = networkOffline || isTempFolio
+  // Baseline of the scan list on screen: see core/services/pulseTracker.js
+  const scansTracker = useMemo(() => createPulseTracker(), [folioId])
   const detailsFetchingRef = useRef(new Set())
   const lookupRef = useRef(null)
   const pendingOrderNoRef = useRef(null)
@@ -318,15 +323,36 @@ export default function ValidarPorDestino({ folioId }) {
 
   const { data: scansData, isLoading: loadingScans } = useQuery({
     queryKey: ['despacho-folio-scans', folioId],
-    queryFn: ({ queryKey }) => keepOnScreenWhenOffline(qc, queryKey, () => useOfflineStore.getState().status === 'offline', () => getFolioScans(folioId)),
+    queryFn: ({ queryKey }) => keepOnScreenWhenOffline(qc, queryKey, () => useOfflineStore.getState().status === 'offline', () => fetchWithPulseBaseline({
+      tracker: scansTracker,
+      fetchPulse: () => getFolioScansPulse(folioId),
+      canProbe: () => !isTempFolio && useOfflineStore.getState().status !== 'offline',
+      fetchData: () => getFolioScans(folioId),
+    })),
     enabled: !!folioId,
     networkMode: 'always',
     // api.js already retries a 503 once; stacking 3 more retries per poll floods an
     // overloaded backend. Retry only other server errors, and only once.
     retry: (count, err) => !!err?.response && err.response.status !== 503 && count < 1,
     staleTime: 10_000,
-    // Skip polling while a scan is in flight or while the device/backend is unreachable.
-    refetchInterval: (addScanPendingCount > 0 || connectionDown) ? false : SCAN_POLL_MS.DESPACHO_SCANS,
+  })
+
+  // Scans by other operators: ask a few-byte probe and download the whole scan list only
+  // when it changed (it used to be re-downloaded every 30 s per device). Skipped while a
+  // scan of this folio is in flight (same reason polling paused: a snapshot landing now
+  // would overwrite the optimistic entry) and while the device/backend is unreachable.
+  usePulseSync({
+    queryKey: ['despacho-folio-scans-pulse', folioId],
+    fetchPulse: () => getFolioScansPulse(folioId),
+    enabled: !!folioId && !isTempFolio && !connectionDown,
+    intervalMs: SCAN_PULSE_MS.DESPACHO,
+    onPulse: (pulse) => {
+      if (addScanPendingCount > 0) return
+      if (scansTracker.shouldRefetch(pulse)) qc.invalidateQueries({ queryKey: ['despacho-folio-scans', folioId] })
+    },
+    onBroken: () => {
+      if (addScanPendingCount === 0) qc.invalidateQueries({ queryKey: ['despacho-folio-scans', folioId] })
+    },
   })
 
   const folio = folioData?.folio

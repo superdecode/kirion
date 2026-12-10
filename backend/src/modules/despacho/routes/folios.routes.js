@@ -1,3 +1,4 @@
+import { readFolioScansPulse } from '../utils/folioScansPulse.js'
 import { Router } from 'express'
 import { normalizeScanCode } from '../../../shared/utils/codeNormalization.js'
 import { authenticateToken, loadFullUser, auditLog } from '../../../shared/middleware/auth.js'
@@ -714,6 +715,26 @@ router.get('/:id/scans',
     } catch (error) {
       console.error('Get folio scans error:', error)
       res.status(500).json({ error: 'Error obteniendo escaneos' })
+    }
+  }
+)
+
+// GET /:id/scans/pulse — count + digest of the scans made by OTHER operators on this folio,
+// so ValidarPorDestino downloads the full scan list only when it changed.
+router.get('/:id/scans/pulse',
+  authenticateToken, loadFullUser,
+  requireDespachoValidar('ver'),
+  async (req, res) => {
+    try {
+      const pulse = await readFolioScansPulse(req.tQuery, {
+        tenantId: req.tenantId,
+        folioId: req.params.id,
+        userId: req.user.id,
+      })
+      res.set('Cache-Control', 'no-store').json(pulse)
+    } catch (error) {
+      console.error('Folio scans pulse error:', error.message)
+      res.status(500).json({ error: 'Error consultando cambios del folio' })
     }
   }
 )

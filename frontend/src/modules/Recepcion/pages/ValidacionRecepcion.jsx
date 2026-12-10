@@ -21,12 +21,14 @@ import { useAuthStore } from '../../../core/stores/authStore'
 import { useOfflineStore } from '../../../core/stores/offlineStore'
 import { keepOnScreenWhenOffline } from '../../../core/services/offlineQueryGuard'
 import { playSound, initAudio } from '../../Shared/Wms/playSound'
-import { updateOrder, createSession, updateSession, scanCode, deleteLastValidationRecord, deleteScanEvent, deleteLocationScans, relocateScanEvents, updateScanEventLocation, createNovedad, markScanEventAsNovedad, markScanEventsAsNovedadBulk, searchByCode } from '../services/recepcionService'
+import { updateOrder, createSession, updateSession, scanCode, deleteLastValidationRecord, deleteScanEvent, deleteLocationScans, relocateScanEvents, updateScanEventLocation, createNovedad, markScanEventAsNovedad, markScanEventsAsNovedadBulk, searchByCode, getValidationPulse } from '../services/recepcionService'
 import { validationLimits, fetchValidationSummary, fetchValidationLines, fetchValidationEvents, fetchNovedadTipos } from '../services/validationData'
 import { useRecepcionEscanearStore } from '../stores/recepcionEscanearStore'
 import { extractBaseCode } from '../../Shared/Wms/extractBaseCode'
 import { generateCodeVariations, normalizeScanCode } from '../../Shared/Wms/normalizeCode'
-import { STALE, SCAN_POLL_MS } from '../../../core/constants/queryConfig'
+import { STALE, SCAN_PULSE_MS } from '../../../core/constants/queryConfig'
+import { createPulseTracker, fetchWithPulseBaseline } from '../../../core/services/pulseTracker'
+import { usePulseSync } from '../../../core/hooks/usePulseSync'
 import { pickScanLine } from '../utils/scanLineSelection'
 import { applyLocalValidationsToLines, createVariantIndexCache } from '../utils/scanIndexing'
 
@@ -310,6 +312,9 @@ export default function ValidacionRecepcion({ orderId: propOrderId, initialOrder
     linesLimit: validationLinesLimit,
     eventsLimit: validationEventsLimit,
   } = validationLimits(summaryTotalLines)
+  // One baseline per list and order: see core/services/pulseTracker.js
+  const linesTracker = useMemo(() => createPulseTracker(), [id])
+  const eventsTracker = useMemo(() => createPulseTracker(), [id])
   const orderQueryKey = useMemo(
     () => ['recepcion-order', id, 'validation-lines', validationLinesLimit],
     [id, validationLinesLimit]
@@ -323,13 +328,17 @@ export default function ValidacionRecepcion({ orderId: propOrderId, initialOrder
     error: linesError,
   } = useQuery({
     queryKey: orderQueryKey,
-    queryFn: ({ queryKey }) => keepOnScreenWhenOffline(qc, queryKey, () => useOfflineStore.getState().status === 'offline', () => fetchValidationLines(id, summaryTotalLines)),
+    queryFn: ({ queryKey }) => keepOnScreenWhenOffline(qc, queryKey, () => useOfflineStore.getState().status === 'offline', () => fetchWithPulseBaseline({
+      tracker: linesTracker,
+      fetchPulse: () => getValidationPulse(id),
+      select: (pulse) => pulse.lines,
+      canProbe: () => useOfflineStore.getState().status !== 'offline',
+      fetchData: () => fetchValidationLines(id, summaryTotalLines),
+    })),
     networkMode: 'always',
     enabled: canQueryRecepcion,
     retry: false,
     staleTime: STALE.FROZEN,
-    refetchInterval: canQueryRecepcion && scanning && !isOffline ? SCAN_POLL_MS.RECEPCION_LINES : false,
-    refetchIntervalInBackground: false,
   })
   const queriedOrderData = orderLinesData?.order ? orderLinesData : orderSummaryData
   const orderData = queriedOrderData?.order && initialOrder?.validation_config?.mode && !queriedOrderData.order.validation_config?.mode
@@ -349,15 +358,36 @@ export default function ValidacionRecepcion({ orderId: propOrderId, initialOrder
 
   const { data: eventsData } = useQuery({
     queryKey: ['recepcion-scan-events', id, validationEventsLimit],
-    queryFn: ({ queryKey }) => keepOnScreenWhenOffline(qc, queryKey, () => useOfflineStore.getState().status === 'offline', () => fetchValidationEvents(id, summaryTotalLines)),
+    queryFn: ({ queryKey }) => keepOnScreenWhenOffline(qc, queryKey, () => useOfflineStore.getState().status === 'offline', () => fetchWithPulseBaseline({
+      tracker: eventsTracker,
+      fetchPulse: () => getValidationPulse(id),
+      select: (pulse) => pulse.events,
+      canProbe: () => useOfflineStore.getState().status !== 'offline',
+      fetchData: () => fetchValidationEvents(id, summaryTotalLines),
+    })),
     networkMode: 'always',
     enabled: canQueryRecepcion,
     retry: false,
     staleTime: STALE.DEFAULT,
-    refetchInterval: canQueryRecepcion && scanning && !isOffline ? SCAN_POLL_MS.RECEPCION_EVENTS : false,
-    refetchIntervalInBackground: false,
   })
   const serverEvents = eventsData?.events ?? NO_EVENTS
+
+  // Other operators' scans: instead of re-downloading every line and event on a timer,
+  // ask a few-byte probe and download a list again only when it changed.
+  usePulseSync({
+    queryKey: ['recepcion-validation-pulse', id],
+    fetchPulse: () => getValidationPulse(id),
+    enabled: canQueryRecepcion && scanning && !isOffline,
+    intervalMs: SCAN_PULSE_MS.RECEPCION,
+    onPulse: (pulse) => {
+      if (linesTracker.shouldRefetch(pulse.lines)) qc.invalidateQueries({ queryKey: ['recepcion-order', id, 'validation-lines'] })
+      if (eventsTracker.shouldRefetch(pulse.events)) qc.invalidateQueries({ queryKey: ['recepcion-scan-events', id] })
+    },
+    onBroken: () => {
+      qc.invalidateQueries({ queryKey: ['recepcion-order', id, 'validation-lines'] })
+      qc.invalidateQueries({ queryKey: ['recepcion-scan-events', id] })
+    },
+  })
 
   const { data: tiposData } = useQuery({
     queryKey: ['recepcion-novedad-tipos'],
