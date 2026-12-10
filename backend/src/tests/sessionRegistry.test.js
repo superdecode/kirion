@@ -21,11 +21,12 @@ const paramsOf = (run, i) => run.mock.calls[i][1]
 const base = { jti: 'new-jti', tenantId: 't1', userId: 7, deviceId: 'dev-new-1234', ip: '1.1.1.1', userAgent: 'UA' }
 
 describe('sessionMode', () => {
-  it('defaults to observe, so shipping the code never signs anybody out by itself', () => {
-    expect(sessionMode({})).toBe('observe')
-    expect(sessionMode({ SINGLE_SESSION_MODE: 'garbage' })).toBe('observe')
+  it('defaults to warn: reminders only, so shipping the code never signs anybody out', () => {
+    expect(sessionMode({})).toBe('warn')
+    expect(sessionMode({ SINGLE_SESSION_MODE: 'garbage' })).toBe('warn')
   })
-  it('accepts off, observe and enforce in any case', () => {
+  it('accepts off, observe, warn and enforce in any case', () => {
+    expect(sessionMode({ SINGLE_SESSION_MODE: 'Observe' })).toBe('observe')
     expect(sessionMode({ SINGLE_SESSION_MODE: 'OFF' })).toBe('off')
     expect(sessionMode({ SINGLE_SESSION_MODE: 'Enforce' })).toBe('enforce')
   })
@@ -102,26 +103,39 @@ describe('registerLogin', () => {
 })
 
 describe('getSessionStatus', () => {
+  const row = (over) => ({ rows: [{ evicting: false, expired: false, seconds_left: null, shared: false, ...over }] })
+
   it('reports ok (and records the heartbeat) for a normal session', async () => {
-    const run = fakeRun({ rows: [{ evicting: false, expired: false, seconds_left: null }] })
-    expect(await getSessionStatus(run, 'j1')).toEqual({ state: 'ok', secondsLeft: null })
+    const run = fakeRun(row())
+    expect(await getSessionStatus(run, 'j1')).toEqual({ state: 'ok', secondsLeft: null, shared: false })
     expect(sqlOf(run, 0)).toMatch(/SET last_seen_at = now\(\)/)
-    expect(paramsOf(run, 0)).toEqual(['j1'])
+    expect(paramsOf(run, 0)).toEqual(['j1', ACTIVE_WINDOW_SECONDS])
+  })
+
+  it('flags a shared account when another device is active', async () => {
+    const run = fakeRun(row({ shared: true }))
+    expect(await getSessionStatus(run, 'j1')).toEqual({ state: 'ok', secondsLeft: null, shared: true })
+    expect(sqlOf(run, 0)).toMatch(/o\.device_id IS DISTINCT FROM user_sessions\.device_id/)
+    expect(sqlOf(run, 0)).toMatch(/o\.last_seen_at > now\(\)/)
+  })
+
+  it('never flags exempt users (admins)', async () => {
+    const run = fakeRun(row({ shared: true }))
+    expect((await getSessionStatus(run, 'j1', { exempt: true })).shared).toBe(false)
   })
 
   it('reports the seconds left while the grace period runs', async () => {
-    const run = fakeRun({ rows: [{ evicting: true, expired: false, seconds_left: 41 }] })
-    expect(await getSessionStatus(run, 'j1')).toEqual({ state: 'evicting', secondsLeft: 41 })
+    const run = fakeRun(row({ evicting: true, seconds_left: 41, shared: true }))
+    expect(await getSessionStatus(run, 'j1')).toEqual({ state: 'evicting', secondsLeft: 41, shared: true })
   })
 
   it('reports expired once the grace period is over', async () => {
-    const run = fakeRun({ rows: [{ evicting: true, expired: true, seconds_left: 0 }] })
-    expect(await getSessionStatus(run, 'j1')).toEqual({ state: 'expired', secondsLeft: 0 })
+    const run = fakeRun(row({ evicting: true, expired: true, seconds_left: 0 }))
+    expect(await getSessionStatus(run, 'j1')).toEqual({ state: 'expired', secondsLeft: 0, shared: false })
   })
 
-  it('treats a token with no session row (issued before this feature) as ok', async () => {
-    const run = fakeRun({ rows: [] })
-    expect(await getSessionStatus(run, 'legacy')).toEqual({ state: 'ok', secondsLeft: null })
+  it('treats a token with no session row (issued before this feature) as ok and not shared', async () => {
+    expect(await getSessionStatus(fakeRun({ rows: [] }), 'legacy')).toEqual({ state: 'ok', secondsLeft: null, shared: false })
   })
 })
 

@@ -2,6 +2,11 @@
 export const POLL_OK_MS = 45_000
 export const POLL_EVICTING_MS = 10_000
 export const FLUSH_TIMEOUT_MS = 20_000
+export const SHARED_NOTICE_INTERVAL_MS = 120_000
+export const SHARED_NOTICE_CHECK_MS = 5_000
+export const SHARED_COUNT_KEY = 'wms-shared-notice-count'
+export const SHARED_LOCK_FIRST_S = 5
+export const SHARED_LOCK_MAX_S = 60
 export const HELD_RETRY_MS = 15_000
 export const REPLACED_NOTICE_KEY = 'wms-session-replaced'
 
@@ -37,4 +42,19 @@ export function formatCountdown(seconds) {
  */
 export function decideAtDeadline({ pending }) {
   return pending > 0 ? 'hold' : 'logout'
+}
+
+/** The reminder shows as soon as the account is shared, then again every interval after it is dismissed. */
+export function shouldShowSharedNotice({ shared, visible, lastDismissedAt, now, intervalMs = SHARED_NOTICE_INTERVAL_MS }) {
+  return Boolean(shared) && !visible && now - lastDismissedAt >= intervalMs
+}
+
+/**
+ * Seconds the reminder blocks the screen (without signing out): 5, 10, 20, 40, then 60.
+ * Each reminder in a row takes longer to dismiss, so fixing the cause is cheaper than
+ * ignoring it.
+ */
+export function sharedLockSeconds(timesShown) {
+  const n = Math.max(1, Math.floor(timesShown))
+  return Math.min(SHARED_LOCK_MAX_S, SHARED_LOCK_FIRST_S * 2 ** (n - 1))
 }

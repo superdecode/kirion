@@ -30,6 +30,12 @@ export default function UserMenu({ compact = false }) {
   const [userMenuOpen, setUserMenuOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const [changePassOpen, setChangePassOpen] = useState(false)
+  // The shared-account reminder opens this dialog from outside the menu.
+  useEffect(() => {
+    const open = () => setChangePassOpen(true)
+    window.addEventListener('wms:open-change-password', open)
+    return () => window.removeEventListener('wms:open-change-password', open)
+  }, [])
   const [changePassData, setChangePassData] = useState({ current: '', nuevo: '', confirmar: '' })
   const [changePassError, setChangePassError] = useState('')
   const [changePassLoading, setChangePassLoading] = useState(false)

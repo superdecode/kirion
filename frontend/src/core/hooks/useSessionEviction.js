@@ -7,8 +7,17 @@ import { syncSurtidoPendingQueue } from '../../modules/Surtido/services/surtidoS
 import { countPendingWork, downloadPendingWork } from '../services/pendingWork'
 import {
   FLUSH_TIMEOUT_MS, HELD_RETRY_MS, REPLACED_NOTICE_KEY, decideAtDeadline, formatCountdown, nextDeadline,
-  pollDelayMs, secondsRemaining,
+  pollDelayMs, secondsRemaining, shouldShowSharedNotice, SHARED_NOTICE_CHECK_MS,
+  SHARED_COUNT_KEY, sharedLockSeconds,
 } from '../services/sessionEviction'
+
+function readShownCount() {
+  try { return Number(localStorage.getItem(SHARED_COUNT_KEY)) || 0 } catch { return 0 }
+}
+
+function writeShownCount(n) {
+  try { localStorage.setItem(SHARED_COUNT_KEY, String(n)) } catch { /* ignore */ }
+}
 
 async function flushQueues() {
   const work = Promise.allSettled([syncOfflineQueue(), syncModuleQueue(), syncSurtidoPendingQueue()])
@@ -34,6 +43,11 @@ export function useSessionEviction() {
   const [held, setHeld] = useState(false)
   const [pending, setPending] = useState(0)
   const [busy, setBusy] = useState(false)
+  const [noticeVisible, setNoticeVisible] = useState(false)
+  const sharedRef = useRef(false)
+  const noticeVisibleRef = useRef(false)
+  const lastDismissedRef = useRef(0)
+  const [notice, setNotice] = useState({ lockSeconds: 0, shownAt: 0 })
   const deadlineRef = useRef(null)
   const flushedRef = useRef(false)
   const busyRef = useRef(false)
@@ -65,6 +79,7 @@ export function useSessionEviction() {
     if (document.hidden || !navigator.onLine || busyRef.current) return
     try {
       const { data } = await api.get('/auth/session-status', { timeout: 15000 })
+      sharedRef.current = Boolean(data?.shared)
       const next = nextDeadline(deadlineRef.current, data, Date.now())
       applyDeadline(next)
       if (next != null && !flushedRef.current) {
@@ -95,6 +110,35 @@ export function useSessionEviction() {
     }
   }, [isAuthenticated, check])
 
+  // Non-blocking reminder for shared accounts: shows at once, then again every 2 minutes.
+  useEffect(() => {
+    if (!isAuthenticated) return undefined
+    const id = setInterval(() => {
+      if (!sharedRef.current && noticeVisibleRef.current) {
+        noticeVisibleRef.current = false
+        setNoticeVisible(false)
+      } else if (!sharedRef.current) {
+        writeShownCount(0) // no longer shared: the next reminder starts at the shortest lock
+      } else if (shouldShowSharedNotice({
+        shared: sharedRef.current, visible: noticeVisibleRef.current,
+        lastDismissedAt: lastDismissedRef.current, now: Date.now(),
+      })) {
+        const timesShown = readShownCount() + 1
+        writeShownCount(timesShown)
+        setNotice({ lockSeconds: sharedLockSeconds(timesShown), shownAt: Date.now() })
+        noticeVisibleRef.current = true
+        setNoticeVisible(true)
+      }
+    }, SHARED_NOTICE_CHECK_MS)
+    return () => clearInterval(id)
+  }, [isAuthenticated])
+
+  const dismissNotice = useCallback(() => {
+    lastDismissedRef.current = Date.now()
+    noticeVisibleRef.current = false
+    setNoticeVisible(false)
+  }, [])
+
   // Countdown. While held the deadline has passed, so only the pending count refreshes.
   useEffect(() => {
     if (deadline == null || held) return undefined
@@ -118,6 +162,9 @@ export function useSessionEviction() {
 
   return {
     active: deadline != null || held,
+    noticeVisible,
+    notice,
+    dismissNotice,
     held,
     busy,
     pending,

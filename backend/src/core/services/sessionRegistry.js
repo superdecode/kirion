@@ -3,18 +3,19 @@
 // GRACE_SECONDS (2 min) to save its work (the app shows a countdown and sends its offline
 // queue), then it signs itself out.
 //
-// SINGLE_SESSION_MODE: off (nothing recorded) | observe (default: record and count,
-// never sign anyone out) | enforce (start the countdown on the older devices).
+// SINGLE_SESSION_MODE: off (nothing recorded) | observe (record and count only) |
+// warn (default: observe, and the app shows a persuasive, non-blocking reminder on every
+// device sharing an account) | enforce (warn, plus the countdown on the older devices).
 // Every function takes `run(sql, params)` so the policy is testable without a database.
 
 export const GRACE_SECONDS = 120
 export const ACTIVE_WINDOW_SECONDS = 120
 
-const MODES = ['off', 'observe', 'enforce']
+const MODES = ['off', 'observe', 'warn', 'enforce']
 
 export function sessionMode(env = process.env) {
   const mode = String(env.SINGLE_SESSION_MODE || '').trim().toLowerCase()
-  return MODES.includes(mode) ? mode : 'observe'
+  return MODES.includes(mode) ? mode : 'warn'
 }
 
 // Admins and supervisors commonly use a PC and a phone on purpose.
@@ -68,20 +69,31 @@ export async function registerLogin(run, { jti, tenantId, userId, deviceId, ip, 
 
 // Heartbeat + status in one statement. A token with no row (issued before the feature,
 // or already ended) is reported as ok: it keeps working exactly as before.
-export async function getSessionStatus(run, jti) {
+// `shared`: another device of the same account was active in the last
+// ACTIVE_WINDOW_SECONDS (computed live, so the reminder stops when the other device idles).
+export async function getSessionStatus(run, jti, { exempt = false } = {}) {
   const result = await run(
     `UPDATE user_sessions SET last_seen_at = now()
      WHERE jti = $1 AND ended_at IS NULL
      RETURNING evict_at IS NOT NULL AS evicting,
                (evict_at IS NOT NULL AND evict_at <= now()) AS expired,
                CASE WHEN evict_at IS NULL THEN NULL
-                    ELSE GREATEST(0, CEIL(EXTRACT(EPOCH FROM (evict_at - now()))))::int END AS seconds_left`,
-    [jti]
+                    ELSE GREATEST(0, CEIL(EXTRACT(EPOCH FROM (evict_at - now()))))::int END AS seconds_left,
+               EXISTS (
+                 SELECT 1 FROM user_sessions o
+                 WHERE o.tenant_id = user_sessions.tenant_id AND o.user_id = user_sessions.user_id
+                   AND o.jti <> user_sessions.jti AND o.ended_at IS NULL
+                   AND o.device_id IS DISTINCT FROM user_sessions.device_id
+                   AND o.last_seen_at > now() - make_interval(secs => $2)
+               ) AS shared`,
+    [jti, ACTIVE_WINDOW_SECONDS]
   )
   const row = result.rows[0]
-  if (!row || !row.evicting) return { state: 'ok', secondsLeft: null }
-  if (row.expired) return { state: 'expired', secondsLeft: 0 }
-  return { state: 'evicting', secondsLeft: Number(row.seconds_left) }
+  if (!row) return { state: 'ok', secondsLeft: null, shared: false }
+  const shared = Boolean(row.shared) && !exempt
+  if (!row.evicting) return { state: 'ok', secondsLeft: null, shared }
+  if (row.expired) return { state: 'expired', secondsLeft: 0, shared }
+  return { state: 'evicting', secondsLeft: Number(row.seconds_left), shared }
 }
 
 export async function endSession(run, jti) {

@@ -559,12 +559,14 @@ router.put('/tour-complete', authenticateToken, async (req, res) => {
 // error reads as "ok" so a database hiccup cannot sign people out.
 router.get('/session-status', authenticateToken, async (req, res) => {
   res.set('Cache-Control', 'no-store')
-  if (sessionMode() === 'off' || !req.user.jti) return res.json({ state: 'ok', secondsLeft: null })
+  if (sessionMode() === 'off' || !req.user.jti) return res.json({ state: 'ok', secondsLeft: null, shared: false })
   try {
-    res.json(await getSessionStatus(query, req.user.jti))
+    const status = await getSessionStatus(query, req.user.jti, { exempt: isExemptFromSingleSession(req.user) })
+    // observe mode only records: the app must not show reminders.
+    res.json(sessionMode() === 'observe' ? { ...status, shared: false } : status)
   } catch (error) {
     console.error('[auth] session-status failed:', error.message)
-    res.json({ state: 'ok', secondsLeft: null })
+    res.json({ state: 'ok', secondsLeft: null, shared: false })
   }
 })
 

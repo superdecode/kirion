@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { pollDelayMs, secondsRemaining, nextDeadline, formatCountdown, decideAtDeadline, POLL_OK_MS, POLL_EVICTING_MS } from './sessionEviction'
+import { pollDelayMs, secondsRemaining, nextDeadline, formatCountdown, decideAtDeadline, shouldShowSharedNotice, sharedLockSeconds, POLL_OK_MS, POLL_EVICTING_MS } from './sessionEviction'
 
 describe('sessionEviction helpers', () => {
   it('polls faster while a countdown is running', () => {
@@ -34,6 +34,26 @@ describe('sessionEviction helpers', () => {
   it('signs out only when nothing is left to send', () => {
     expect(decideAtDeadline({ pending: 0 })).toBe('logout')
     expect(decideAtDeadline({ pending: 3 })).toBe('hold')
+  })
+
+  describe('shouldShowSharedNotice', () => {
+    const base = { shared: true, visible: false, lastDismissedAt: 0, now: 1_000_000 }
+    it('shows right away the first time the account is shared', () => {
+      expect(shouldShowSharedNotice(base)).toBe(true)
+    })
+    it('waits 2 minutes after the user dismisses it', () => {
+      expect(shouldShowSharedNotice({ ...base, lastDismissedAt: 1_000_000 - 119_000 })).toBe(false)
+      expect(shouldShowSharedNotice({ ...base, lastDismissedAt: 1_000_000 - 120_000 })).toBe(true)
+    })
+    it('never shows when the account is not shared or it is already visible', () => {
+      expect(shouldShowSharedNotice({ ...base, shared: false })).toBe(false)
+      expect(shouldShowSharedNotice({ ...base, visible: true })).toBe(false)
+    })
+  })
+
+  it('blocks longer each time the reminder comes back, up to a cap', () => {
+    expect([1, 2, 3, 4, 5, 6, 20].map(sharedLockSeconds)).toEqual([5, 10, 20, 40, 60, 60, 60])
+    expect(sharedLockSeconds(0)).toBe(5)
   })
 
   it('formats m:ss', () => {
