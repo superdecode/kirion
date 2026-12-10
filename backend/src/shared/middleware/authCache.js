@@ -3,13 +3,20 @@
 // several times a second, so these two lookups dominated per-scan latency.
 //
 // Revocation latency: a deactivated user, changed permissions or password reset
-// is honoured after at most AUTH_CACHE_TTL_MS on instances that cached the
-// entry. Logout on the same instance drops the entry immediately.
+// is honoured after at most AUTH_CACHE_TTL_MS (3 minutes by default, agreed with
+// the product owner) on instances that cached the entry. Logout on the same
+// instance drops the entry immediately.
+//
+// Stale-if-error: a second, longer-lived copy (AUTH_STALE_TTL_MS, 15 minutes) of
+// each successful lookup is only consulted when the database cannot answer, so a
+// database blip does not turn a valid session into 503s. It is dropped whenever a
+// fresh lookup says the token is revoked.
 
-const DEFAULT_TTL_MS = 10_000
+const DEFAULT_TTL_MS = 180_000
+const DEFAULT_STALE_TTL_MS = 15 * 60_000
 const MAX_ENTRIES = 2000
 
-export function createTtlCache({ ttlMs = DEFAULT_TTL_MS, maxEntries = MAX_ENTRIES, now = Date.now } = {}) {
+export function createTtlCache({ ttlMs = DEFAULT_TTL_MS, maxEntries = MAX_ENTRIES, now = () => Date.now() } = {}) {
   const store = new Map()
 
   return {
@@ -45,7 +52,19 @@ const ttlMs = Number.isFinite(envTtl) && envTtl >= 0 ? envTtl : DEFAULT_TTL_MS
 export const tokenCheckCache = createTtlCache({ ttlMs })
 export const fullUserCache = createTtlCache({ ttlMs })
 
+const envStaleTtl = parseInt(process.env.AUTH_STALE_TTL_MS, 10)
+const staleTtlMs = Number.isFinite(envStaleTtl) && envStaleTtl >= 0 ? envStaleTtl : DEFAULT_STALE_TTL_MS
+
+export const tokenLastGood = createTtlCache({ ttlMs: staleTtlMs })
+export const userLastGood = createTtlCache({ ttlMs: staleTtlMs })
+
 export function forgetAuthEntries({ jti, userId, tenantId }) {
-  if (jti) tokenCheckCache.delete(jti)
-  if (userId && tenantId) fullUserCache.delete(`${tenantId}:${userId}`)
+  if (jti) {
+    tokenCheckCache.delete(jti)
+    tokenLastGood.delete(jti)
+  }
+  if (userId && tenantId) {
+    fullUserCache.delete(`${tenantId}:${userId}`)
+    userLastGood.delete(`${tenantId}:${userId}`)
+  }
 }

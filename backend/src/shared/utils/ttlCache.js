@@ -18,6 +18,9 @@ export function createTtlCache(ttlMs, maxEntries = 500) {
       store.set(key, { value, at: Date.now() })
       if (store.size > maxEntries) store.delete(store.keys().next().value)
     },
+    delete(key) {
+      store.delete(key)
+    },
     clear() {
       store.clear()
     },

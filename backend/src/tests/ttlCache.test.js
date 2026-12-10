@@ -41,6 +41,15 @@ describe('createTtlCache', () => {
     expect(cache.get('a')).toBeUndefined()
   })
 
+  it('delete removes a single entry and keeps the others', () => {
+    const cache = createTtlCache(1000)
+    cache.set('a', 1)
+    cache.set('b', 2)
+    cache.delete('a')
+    expect(cache.get('a')).toBeUndefined()
+    expect(cache.get('b')).toBe(2)
+  })
+
   it('a ttl of 0 disables caching', () => {
     const cache = createTtlCache(0)
     cache.set('a', 1)

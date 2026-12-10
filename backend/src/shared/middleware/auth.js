@@ -2,7 +2,7 @@ import jwt from 'jsonwebtoken'
 import env from '../../config/env.js'
 import { isDatabaseUnavailableError, query, tenantQuery } from '../../config/database.js'
 import { normalizeLevel } from './permissions.js'
-import { tokenCheckCache, fullUserCache } from './authCache.js'
+import { tokenCheckCache, fullUserCache, tokenLastGood, userLastGood } from './authCache.js'
 
 function normalizePermisos(obj) {
   if (!obj || typeof obj !== 'object') return obj
@@ -88,19 +88,28 @@ export async function authenticateToken(req, res, next) {
       )
       const row = result.rows[0] || {}
       if (row.blacklisted) {
+        tokenLastGood.delete(decoded.jti)
         return res.status(401).json({ error: 'Token revocado' })
       }
       const issuedAtMs = (decoded.iat || 0) * 1000
       if (row.password_changed_at && new Date(row.password_changed_at).getTime() > issuedAtMs) {
+        tokenLastGood.delete(decoded.jti)
         return res.status(401).json({ error: 'Tu contraseña cambió. Inicia sesión de nuevo.', code: 'PASSWORD_CHANGED' })
       }
       if (row.permisos_changed_at && new Date(row.permisos_changed_at).getTime() > issuedAtMs) {
+        tokenLastGood.delete(decoded.jti)
         return res.status(401).json({ error: 'Los permisos de tu rol cambiaron. Inicia sesión de nuevo.', code: 'ROLE_PERMISSIONS_CHANGED' })
       }
       tokenCheckCache.set(decoded.jti, true)
+      tokenLastGood.set(decoded.jti, true)
     } catch (err) {
       console.error('[auth] Token validity check failed:', err.message)
-      return res.status(503).json({ error: 'Servicio no disponible, intenta de nuevo' })
+      // Database unreachable: a token this instance validated recently stays valid
+      // rather than failing every request. Unknown tokens still fail closed.
+      if (!(isDatabaseUnavailableError(err) && tokenLastGood.get(decoded.jti))) {
+        return res.status(503).json({ error: 'Servicio no disponible, intenta de nuevo' })
+      }
+      console.warn('[auth] database unavailable, accepting recently validated token')
     }
   }
 
@@ -194,10 +203,17 @@ export async function loadFullUser(req, res, next) {
       zona_horaria: user.zona_horaria || user.tenant_zona_horaria || 'America/Mexico_City',
     }
     fullUserCache.set(cacheKey, req.fullUser)
+    userLastGood.set(cacheKey, req.fullUser)
     next()
   } catch (err) {
     console.error('[loadFullUser] error:', err.message)
     if (isDatabaseUnavailableError(err)) {
+      const lastKnown = userLastGood.get(`${req.tenantId || req.user?.tenant_id}:${req.user?.id}`)
+      if (lastKnown) {
+        console.warn('[loadFullUser] database unavailable, using last known user')
+        req.fullUser = lastKnown
+        return next()
+      }
       return res.status(503).json({ error: 'Servicio no disponible, intenta de nuevo' })
     }
     return res.status(500).json({ error: 'Error cargando usuario' })

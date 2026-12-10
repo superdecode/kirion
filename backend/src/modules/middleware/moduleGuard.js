@@ -6,8 +6,15 @@ const ttlFromEnv = parseInt(process.env.MODULE_ACCESS_CACHE_TTL_MS, 10)
 const ACCESS_CACHE_TTL_MS = Number.isFinite(ttlFromEnv) && ttlFromEnv >= 0 ? ttlFromEnv : 30000
 const accessCache = createTtlCache(ACCESS_CACHE_TTL_MS)
 
+// Longer-lived copy used only when the database cannot answer, so a blip does not
+// block a module the tenant had access to a moment ago. Only positive decisions are
+// kept: a denial is never served from here.
+const STALE_ACCESS_TTL_MS = 15 * 60 * 1000
+const staleAllowedCache = createTtlCache(STALE_ACCESS_TTL_MS)
+
 export function clearModuleAccessCache() {
   accessCache.clear()
+  staleAllowedCache.clear()
 }
 
 const ALLOWED = { allowed: true }
@@ -77,6 +84,8 @@ export function moduleGuard(moduleCode) {
       if (!access) {
         access = await resolveModuleAccess(req.tenantId, moduleCode)
         accessCache.set(cacheKey, access)
+        if (access.allowed) staleAllowedCache.set(cacheKey, access)
+        else staleAllowedCache.delete(cacheKey)
       }
 
       if (!access.allowed) {
@@ -86,6 +95,7 @@ export function moduleGuard(moduleCode) {
     } catch (err) {
       console.error('[moduleGuard]', err.message)
       if (isDatabaseUnavailableError(err)) {
+        if (staleAllowedCache.get(`${req.tenantId}:${moduleCode}`)) return next()
         return res.status(503).json({ error: 'Servicio no disponible, intenta de nuevo' })
       }
       return res.status(500).json({ error: 'Error interno' })
