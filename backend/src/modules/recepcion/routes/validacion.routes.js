@@ -369,7 +369,9 @@ router.get('/orders/:id/scan-events',
         : []
 
       const cacheKey = `${req.tenantId}:${req.params.id}:${resultados}:${compact ? '1' : '0'}:${limit}:${page}`
-      const cached = getCachedScanEvents(cacheKey)
+      // fresh=1: the validation screen asks only after its change probe saw new scans;
+      // a copy cached up to 12 s ago (possibly by another device) could predate them.
+      const cached = req.query.fresh === '1' ? null : getCachedScanEvents(cacheKey)
       if (cached) return res.json(cached)
 
       const where = ['e.order_id=$1', 'e.tenant_id=$2']

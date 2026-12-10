@@ -5,7 +5,9 @@
 // only on a difference. A slow safety refresh covers changes the probe cannot see
 // (someone editing the viewer's own rows).
 
-const DEFAULT_BACKSTOP_MS = 5 * 60 * 1000
+// Bounds how stale a screen can get on changes the probe cannot see (another device
+// editing the viewer's own rows, or one login shared by several scanners).
+const DEFAULT_BACKSTOP_MS = 2 * 60 * 1000
 // Recorded when the probe could not be read at download time: no pulse equals it, so the
 // next successful probe triggers one download and establishes a real baseline.
 const UNKNOWN = '__unknown__'

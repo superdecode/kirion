@@ -49,7 +49,9 @@ async function requestLines(id, totalLines) {
 
 async function requestEvents(id, totalLines) {
   const { large, eventsLimit } = validationLimits(totalLines)
-  const base = { resultados: 'correcto', compact: 1 }
+  // fresh=1 skips the server's 12 s shared copy: this download happens only when the
+  // change probe saw new scans, and an older copy could predate them.
+  const base = { resultados: 'correcto', compact: 1, fresh: 1 }
   if (!large) return getScanEvents(id, { ...base, limit: eventsLimit })
 
   const events = []
@@ -67,7 +69,7 @@ async function requestEvents(id, totalLines) {
   return { events, truncated: events.length >= eventsLimit }
 }
 
-// Large orders refetch every 15-20 s: write the snapshot in the background and
+// Large orders can refetch often: write the snapshot in the background and
 // only when the payload changed, so the read path never waits for a multi-MB put.
 // The map is registered so clearSnapshots resets it together with the stored copies.
 const signatures = createSignatureMap()

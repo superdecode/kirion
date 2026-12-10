@@ -26,5 +26,7 @@ export const STALE = {
  */
 export const SCAN_PULSE_MS = {
   RECEPCION: 20_000,
-  DESPACHO: 20_000,
+  // Despacho shares the general per-IP rate limit (1200 / 15 min) with everything else;
+  // 30 s keeps the request count where the old 30 s scans poll left it.
+  DESPACHO: 30_000,
 }

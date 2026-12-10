@@ -15,6 +15,20 @@ describe('readValidationPulse', () => {
     expect(sql).toMatch(/resultado\s*=\s*'correcto'/)
   })
 
+  it('also watches what validating never changes: line content, notes, non-validation states and the order state', async () => {
+    const tQuery = vi.fn().mockResolvedValue({ rows: [] })
+    await readValidationPulse(tQuery, { tenantId: 't1', orderId: 'o1', userId: 7 })
+    const [sql] = tQuery.mock.calls[0]
+    expect(sql).toMatch(/x\.notas/)
+    expect(sql).toMatch(/IN \('validada', 'pendiente'\) THEN NULL ELSE x\.estado_validacion/)
+    expect(sql).toMatch(/FROM inbound_orders x/)
+    expect(sql).toMatch(/x\.estado, x\.validation_config/)
+    // the order counters move on every own scan and must stay out of the digest
+    expect(sql).not.toMatch(/cajas_validadas/)
+    // the validation columns themselves are not part of the content part
+    expect(sql).not.toMatch(/concat_ws\('\|',[^)]*validated_at/)
+  })
+
   it('returns counts as numbers and digests as strings', async () => {
     const tQuery = vi.fn().mockResolvedValue({ rows: [{ lines_n: '3', lines_digest: '123456789012345678901', events_n: 5, events_digest: '-9' }] })
     const pulse = await readValidationPulse(tQuery, { tenantId: 't1', orderId: 'o1', userId: 7 })
