@@ -1,13 +1,13 @@
 // Single-session policy: when an account logs in on a second device while another
 // device was active in the last ACTIVE_WINDOW_SECONDS, the older device gets
-// GRACE_SECONDS to save its work (the app shows a countdown and sends its offline
+// GRACE_SECONDS (2 min) to save its work (the app shows a countdown and sends its offline
 // queue), then it signs itself out.
 //
 // SINGLE_SESSION_MODE: off (nothing recorded) | observe (default: record and count,
 // never sign anyone out) | enforce (start the countdown on the older devices).
 // Every function takes `run(sql, params)` so the policy is testable without a database.
 
-export const GRACE_SECONDS = 60
+export const GRACE_SECONDS = 120
 export const ACTIVE_WINDOW_SECONDS = 120
 
 const MODES = ['off', 'observe', 'enforce']

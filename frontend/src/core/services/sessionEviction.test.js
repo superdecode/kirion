@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { pollDelayMs, secondsRemaining, nextDeadline, formatCountdown, POLL_OK_MS, POLL_EVICTING_MS } from './sessionEviction'
+import { pollDelayMs, secondsRemaining, nextDeadline, formatCountdown, decideAtDeadline, POLL_OK_MS, POLL_EVICTING_MS } from './sessionEviction'
 
 describe('sessionEviction helpers', () => {
   it('polls faster while a countdown is running', () => {
@@ -29,6 +29,11 @@ describe('sessionEviction helpers', () => {
     it('expired means now', () => {
       expect(nextDeadline(null, { state: 'expired', secondsLeft: 0 }, 7_000)).toBe(7_000)
     })
+  })
+
+  it('signs out only when nothing is left to send', () => {
+    expect(decideAtDeadline({ pending: 0 })).toBe('logout')
+    expect(decideAtDeadline({ pending: 3 })).toBe('hold')
   })
 
   it('formats m:ss', () => {

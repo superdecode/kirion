@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import api from '../services/api'
 import { useAuthStore } from '../stores/authStore'
+import { useOfflineStore } from '../stores/offlineStore'
 import { syncOfflineQueue, syncModuleQueue } from '../services/offlineSync'
 import { syncSurtidoPendingQueue } from '../../modules/Surtido/services/surtidoSync'
+import { countPendingWork, downloadPendingWork } from '../services/pendingWork'
 import {
-  FLUSH_TIMEOUT_MS, REPLACED_NOTICE_KEY, formatCountdown, nextDeadline, pollDelayMs, secondsRemaining,
+  FLUSH_TIMEOUT_MS, HELD_RETRY_MS, REPLACED_NOTICE_KEY, decideAtDeadline, formatCountdown, nextDeadline,
+  pollDelayMs, secondsRemaining,
 } from '../services/sessionEviction'
 
 async function flushQueues() {
@@ -12,26 +15,28 @@ async function flushQueues() {
   await Promise.race([work, new Promise((resolve) => setTimeout(resolve, FLUSH_TIMEOUT_MS))])
 }
 
+async function signOut() {
+  try { localStorage.setItem(REPLACED_NOTICE_KEY, String(Date.now())) } catch { /* ignore */ }
+  await useAuthStore.getState().logout()
+}
+
 /**
  * Heartbeat for the single-session policy. When the server says this account was opened
- * on another device, shows a countdown, sends the offline queue while the token is still
- * valid, and signs out when it reaches zero.
+ * on another device it shows a countdown and sends the offline queue while the token is
+ * still valid. At zero it signs out only if nothing is left to send; otherwise it HOLDS
+ * the sign-out (no connection, server failing) so the user can export the pending data.
  */
 export function useSessionEviction() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
+  const offlineStatus = useOfflineStore((s) => s.status)
   const [deadline, setDeadline] = useState(null)
   const [secondsLeft, setSecondsLeft] = useState(null)
+  const [held, setHeld] = useState(false)
+  const [pending, setPending] = useState(0)
+  const [busy, setBusy] = useState(false)
   const deadlineRef = useRef(null)
   const flushedRef = useRef(false)
-  const finishingRef = useRef(false)
-
-  const finish = useCallback(async () => {
-    if (finishingRef.current) return
-    finishingRef.current = true
-    try { await flushQueues() } catch { /* the queue stays stored for the next login */ }
-    try { localStorage.setItem(REPLACED_NOTICE_KEY, String(Date.now())) } catch { /* ignore */ }
-    await useAuthStore.getState().logout()
-  }, [])
+  const busyRef = useRef(false)
 
   const applyDeadline = useCallback((next) => {
     deadlineRef.current = next
@@ -39,8 +44,25 @@ export function useSessionEviction() {
     setSecondsLeft(next == null ? null : secondsRemaining(next, Date.now()))
   }, [])
 
+  // Try to send everything; sign out if nothing is left, otherwise hold.
+  const attemptFinish = useCallback(async () => {
+    if (busyRef.current) return
+    busyRef.current = true
+    setBusy(true)
+    try {
+      try { await flushQueues() } catch { /* counted below */ }
+      const left = countPendingWork()
+      setPending(left)
+      if (decideAtDeadline({ pending: left }) === 'logout') await signOut()
+      else setHeld(true)
+    } finally {
+      busyRef.current = false
+      setBusy(false)
+    }
+  }, [])
+
   const check = useCallback(async () => {
-    if (document.hidden || !navigator.onLine || finishingRef.current) return
+    if (document.hidden || !navigator.onLine || busyRef.current) return
     try {
       const { data } = await api.get('/auth/session-status', { timeout: 15000 })
       const next = nextDeadline(deadlineRef.current, data, Date.now())
@@ -49,7 +71,7 @@ export function useSessionEviction() {
         flushedRef.current = true
         flushQueues().catch(() => {})
       }
-      if (next == null) flushedRef.current = false
+      if (next == null) { flushedRef.current = false; setHeld(false) }
     } catch {
       // Offline or a hiccup: the next poll decides. 401 is handled globally.
     }
@@ -73,17 +95,36 @@ export function useSessionEviction() {
     }
   }, [isAuthenticated, check])
 
+  // Countdown. While held the deadline has passed, so only the pending count refreshes.
   useEffect(() => {
-    if (deadline == null) return undefined
+    if (deadline == null || held) return undefined
     const tick = () => {
       const left = secondsRemaining(deadline, Date.now())
       setSecondsLeft(left)
-      if (left <= 0) finish()
+      setPending(countPendingWork())
+      if (left <= 0) attemptFinish()
     }
     tick()
     const id = setInterval(tick, 1000)
     return () => clearInterval(id)
-  }, [deadline, finish])
+  }, [deadline, held, attemptFinish])
 
-  return { active: deadline != null, secondsLeft, label: formatCountdown(secondsLeft ?? 0), finishNow: finish }
+  // Held: keep retrying; the moment the queue is empty the sign-out proceeds.
+  useEffect(() => {
+    if (!held) return undefined
+    const id = setInterval(() => { if (navigator.onLine) attemptFinish() }, HELD_RETRY_MS)
+    return () => clearInterval(id)
+  }, [held, attemptFinish])
+
+  return {
+    active: deadline != null || held,
+    held,
+    busy,
+    pending,
+    offline: offlineStatus === 'offline' || (typeof navigator !== 'undefined' && !navigator.onLine),
+    label: formatCountdown(secondsLeft ?? 0),
+    retry: attemptFinish,
+    exportPending: downloadPendingWork,
+    signOutNow: signOut,
+  }
 }
