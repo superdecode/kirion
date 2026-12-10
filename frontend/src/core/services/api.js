@@ -218,13 +218,31 @@ api.interceptors.response.use(
       // /auth/me 401 means the session expired during a background poll — logout but don't
       // redirect to login if the user is already navigating away (handled by isHandling401).
       const isAuthMeRequest = error.config?.url?.includes('/auth/me')
+      // A wrong operator PIN also answers 401, but it says nothing about the user's
+      // session: the PIN modal shows its own error. Logging out here kicked the whole
+      // session out right when a new scan started.
+      const isOperatorPinRequest = error.config?.url?.includes('/operadores/validar-pin')
 
       // A 401 during an offline sync must not log the user out: the sync stops and
       // keeps the queue, and the next sync retries once the session is valid.
       const isSyncRunning = useOfflineStore.getState().syncing === true
 
-      if (!isLoginRequest && !isAuthMeRequest && !isSyncRunning && !isHandling401) {
+      if (!isLoginRequest && !isAuthMeRequest && !isOperatorPinRequest && !isSyncRunning && !isHandling401) {
         isHandling401 = true
+
+        // Leave a trace of what ended the session: the telemetry endpoint needs the very
+        // token that just failed, so the record stays in this browser, readable from
+        // localStorage key 'wms-last-forced-logout' after the redirect to /login.
+        try {
+          localStorage.setItem('wms-last-forced-logout', JSON.stringify({
+            at: new Date().toISOString(),
+            method: String(error.config?.method || '').toUpperCase(),
+            url: String(error.config?.url || ''),
+            message: error.response?.data?.error || null,
+            code: error.response?.data?.code || null,
+            page: window.location.pathname,
+          }))
+        } catch { /* storage unavailable: logging must never block the logout */ }
 
         _onUnauthorized?.()
 
