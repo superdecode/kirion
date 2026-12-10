@@ -11,6 +11,7 @@ import {
   normalizeOptionalText, parsePositiveInt,
 } from '../utils/pickBoxes.js'
 import { filterCsvStreamByCode, parseLookupCodes } from '../utils/sheetOrderFilter.js'
+import { readStaleSheetSnapshot } from '../utils/sheetStaleSnapshot.js'
 import { parseTrackingWindow, buildTrackingWindowClause } from '../utils/trackingWindow.js'
 import { parseScannedAt } from '../utils/scannedAt.js'
 import { runSurtidoSessionCreation } from '../utils/surtidoWriteLock.js'
@@ -717,9 +718,13 @@ router.get('/proxy/sheet',
         // fall back to the last known-good snapshot in Postgres even if it's
         // expired, instead of a hard 502. Stale inventory/outbound data is far
         // more useful to warehouse staff mid-shift than an outright failure.
-        const staleRes = await req.tQuery(`SELECT data FROM wms_cache WHERE key = $1 AND tenant_id = $2`, [pgKey, req.tenantId]).catch(() => null)
-        if (staleRes?.rows?.length > 0) {
-          const { text, rowCount } = staleRes.rows[0].data
+        const snapshot = await readStaleSheetSnapshot(req.tQuery, {
+          pgKey,
+          tenantId: req.tenantId,
+          maxBytes: CSV_DB_CACHE_MAX_BYTES,
+        })
+        if (snapshot) {
+          const { text, rowCount } = snapshot
           setCsvCache(cacheKey, text, rowCount)
           return send(text, 'stale-error', rowCount)
         }
