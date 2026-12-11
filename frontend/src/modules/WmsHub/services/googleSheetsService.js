@@ -447,10 +447,9 @@ async function fetchSheetAsCSV(url, limit = 0) {
   const params = { url }
   if (limit > 0) params.limit = limit
   try {
-    // Backend caps its own Google fetch at ~9s (CSV_FETCH_TIMEOUT_MS) and falls back to
-    // stale cache on timeout, so the response always comes back well before this — this
-    // just needs enough margin over that plus normal request/cache-lookup overhead.
-    const res = await api.get('/wmshub/proxy/sheet', { params, timeout: 15000 })
+    // The backend downloads the ~60 MB sheet from Google (6-15 s, capped by
+    // CSV_FETCH_TIMEOUT_MS = 40 s); this needs margin over that plus request overhead.
+    const res = await api.get('/wmshub/proxy/sheet', { params, timeout: 45000 })
     return typeof res.data === 'string' ? res.data : JSON.stringify(res.data)
   } catch (err) {
     const status = err?.response?.status
@@ -885,18 +884,28 @@ export async function getOutboundDetail(orderNo, completeOrders) {
     return orderRows
   }
 
-  let orderRows = await findRows(false)
+  // If the sheet itself cannot be loaded (Google slow, proxy 502), the server-side order
+  // lookup below still answers for this one order, so do not fail before trying it.
+  let orderRows = []
+  let loadError = null
+  try {
+    orderRows = await findRows(false)
+  } catch (err) {
+    loadError = err
+  }
 
   // Cache is only a slice (or empty for this order): ask the backend to scan the full sheet
   // and return just this order. The 60 MB full download cannot get through the proxy.
   let lookupError = null
-  if (getCacheStatus('outbound').partial) {
+  if (loadError || getCacheStatus('outbound').partial) {
     try {
       const serverRows = await lookupOrderOnServer(orderNo)
       if (serverRows.length > 0) return outboundDetailResponse(serverRows, false)
       return outboundDetailResponse([], false)
     } catch (err) {
       lookupError = err
+      // Nothing loaded and the lookup failed too: never answer "order not found".
+      if (loadError) throw loadError
     }
   }
 

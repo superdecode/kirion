@@ -47,7 +47,10 @@ const WMS_PREWARM_SHEETS = process.env.WMS_PREWARM_SHEETS === 'true'
 // can't pin a serverless instance open for 25s at a time — that inflates fluid_duration
 // billing and, under concurrent load, delays unrelated requests on the same instance.
 // A short timeout fails fast into the stale-cache fallback below instead.
-const CSV_FETCH_TIMEOUT_MS = parseInt(process.env.CSV_FETCH_TIMEOUT_MS, 10) || 9000
+// The outbound sheet is ~60 MB and takes 6-15 s to download; 9 s made every cold instance
+// fail with a 502 (the old stale snapshot used to hide it). The function allows 120 s and
+// the in-flight dedupe lets one download serve every waiting request.
+const CSV_FETCH_TIMEOUT_MS = parseInt(process.env.CSV_FETCH_TIMEOUT_MS, 10) || 40000
 // The single-order lookup streams the whole sheet (tens of MB), so it needs more room.
 const ORDER_LOOKUP_TIMEOUT_MS = parseInt(process.env.ORDER_LOOKUP_TIMEOUT_MS, 10) || 25000
 
