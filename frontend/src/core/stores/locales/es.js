@@ -2,6 +2,12 @@
 export default {
     // General
     'app.name': 'Kirion',
+    'outboundGate.title': 'Preparando los datos de la hoja de salidas',
+    'outboundGate.body': 'Se descargan una sola vez al empezar para que el escaneo no se detenga después. Puede tardar hasta 1 minuto.',
+    'outboundGate.waiting': 'Esperando... {n} s',
+    'outboundGate.errorTitle': 'No se pudo preparar la hoja de salidas',
+    'outboundGate.errorBody': 'No se inició el trabajo para que no quede a medias. Revisa tu conexión e inténtalo de nuevo.',
+    'outboundGate.retry': 'Reintentar',
     'session.evict.title': 'Tu cuenta se abrió en otro equipo',
     'session.evict.body': 'Por seguridad solo se permite un equipo por usuario. Esta sesión se cerrará automáticamente.',
     'session.evict.hint': 'Tus escaneos pendientes se envían ahora. Termina lo que estás haciendo antes de que llegue a cero.',

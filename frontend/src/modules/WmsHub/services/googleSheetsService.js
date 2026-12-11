@@ -514,6 +514,57 @@ export function warmOutboundFull() {
   return warmFullSheet('outbound')
 }
 
+// ── Start-of-work readiness ────────────────────────────────────────────────
+// Screens that scan against the outbound sheet (Surtido validation, Despacho) call this
+// once when they open, so the ~60 MB download happens up front, with a clear wait or a
+// clear error, instead of stalling the operator in the middle of a scan.
+export const OUTBOUND_READY_DEADLINE_MS = 90_000
+
+export function isOutboundFullFresh() {
+  const e = cache.outbound
+  return !!e.data && !e.partial && (Date.now() - e.ts) < CACHE_TTL && isSameDayAsNow(e.ts)
+}
+
+let _readyPromise = null
+
+/**
+ * Loads the COMPLETE outbound sheet (never the partial slice), retrying with backoff until
+ * `deadlineMs`. Resolves with { rows }; rejects with code SHEET_NOT_READY (cause = last error).
+ * Concurrent callers share one run.
+ */
+export function ensureOutboundReady({
+  deadlineMs = OUTBOUND_READY_DEADLINE_MS,
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  now = Date.now,
+} = {}) {
+  if (isOutboundFullFresh()) return Promise.resolve({ rows: cache.outbound.data.length - 1 })
+  if (_readyPromise) return _readyPromise
+
+  _readyPromise = (async () => {
+    const startedAt = now()
+    let lastError = null
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        const rows = await loadSheet('outbound', true, true, false)
+        return { rows: rows.length - 1 }
+      } catch (err) {
+        lastError = err
+        // Retrying cannot fix a missing URL or an empty sheet.
+        if (err?.code === 'SHEET_NOT_CONFIGURED' || err?.code === 'SHEET_EMPTY') break
+        const wait = 2000 * (attempt + 1)
+        if (now() - startedAt + wait >= deadlineMs) break
+        await sleep(wait)
+      }
+    }
+    const next = new Error('La hoja de salidas no esta lista')
+    next.code = 'SHEET_NOT_READY'
+    next.cause = lastError
+    throw next
+  })()
+  _readyPromise.finally(() => { _readyPromise = null }).catch(() => {})
+  return _readyPromise
+}
+
 function isSameDayAsNow(ts) {
   if (!ts) return false
   const d = new Date(ts)

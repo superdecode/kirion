@@ -81,6 +81,7 @@ const DespachoOrdenes = lazy(() => import('./modules/Despacho/pages/Ordenes'))
 const DespachoFolios = lazy(() => import('./modules/Despacho/pages/Folios'))
 const DespachoFolioDetalle = lazy(() => import('./modules/Despacho/pages/FolioDetalle'))
 const DespachoValidar = lazy(() => import('./modules/Despacho/pages/Validar'))
+const OutboundReadyGate = lazy(() => import('./modules/WmsHub/components/OutboundReadyGate'))
 
 // Recepcion Module
 const RecepcionRecibir = lazy(() => import('./modules/Recepcion/pages/Recibir'))
@@ -293,7 +294,7 @@ function AppRoutes() {
           <PermissionRoute module="surtido.ordenes"><ErrorBoundary><SurtidoOrdenDetalle /></ErrorBoundary></PermissionRoute>
         } />
         <Route path="surtido/validacion" element={
-          <PermissionRoute module="surtido.validacion"><ErrorBoundary><SurtidoValidacion /></ErrorBoundary></PermissionRoute>
+          <PermissionRoute module="surtido.validacion"><ErrorBoundary><OutboundReadyGate><SurtidoValidacion /></OutboundReadyGate></ErrorBoundary></PermissionRoute>
         } />
         <Route path="surtido/registros" element={
           <PermissionRoute module="surtido.registros"><ErrorBoundary><SurtidoRegistros /></ErrorBoundary></PermissionRoute>
@@ -316,7 +317,7 @@ function AppRoutes() {
 
         {/* Despacho Module */}
         <Route path="despacho/validar" element={
-          <PermissionRoute module="despacho.validar"><ErrorBoundary><DespachoValidar /></ErrorBoundary></PermissionRoute>
+          <PermissionRoute module="despacho.validar"><ErrorBoundary><OutboundReadyGate><DespachoValidar /></OutboundReadyGate></ErrorBoundary></PermissionRoute>
         } />
         <Route path="despacho/ordenes" element={
           <PermissionRoute module="despacho.ordenes"><ErrorBoundary><DespachoOrdenes /></ErrorBoundary></PermissionRoute>
