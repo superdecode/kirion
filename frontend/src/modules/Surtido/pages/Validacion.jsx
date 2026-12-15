@@ -3781,6 +3781,15 @@ export default function SurtidoValidacion() {
             </button>
           )}
           <button
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-warm-200 bg-white text-warm-400 transition-all hover:bg-warm-50 hover:text-primary-600 disabled:cursor-wait shrink-0"
+            onClick={activeSession.onRefresh}
+            disabled={activeSession.isRefreshing}
+            title={t('surtido.lote.refrescar')}
+            aria-label={t('surtido.lote.refrescar')}
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${activeSession.isRefreshing ? 'animate-spin' : ''}`} />
+          </button>
+          <button
             className="h-8 px-2 rounded-lg text-danger-600 bg-danger-50 hover:bg-danger-100 transition-all inline-flex items-center gap-1.5 text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed"
             onClick={activeSession.onCancel}
             disabled={!activeSession.canCancel}

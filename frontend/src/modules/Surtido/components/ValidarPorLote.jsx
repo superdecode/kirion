@@ -9,7 +9,7 @@ import { useAuthStore } from '../../../core/stores/authStore'
 import { useI18nStore } from '../../../core/stores/i18nStore'
 import { useOfflineStore } from '../../../core/stores/offlineStore'
 import { normalizeScanCode } from '../../Shared/Wms/normalizeCode'
-import { refreshSheet } from '../../WmsHub/services/googleSheetsService'
+import { refreshSheet, reloadOutboundSheet } from '../../WmsHub/services/googleSheetsService'
 import {
   getOutboundBatchByDate, commitPickBatch, getOrdersValidationState, reportPickRejection,
 } from '../services/surtidoService'
@@ -285,6 +285,23 @@ export default function ValidarPorLote({ tabId, fecha, isActive, onSessionChange
     refetch()
   }
 
+  const [isReloading, setIsReloading] = useState(false)
+
+  async function handleManualRefresh() {
+    setIsReloading(true)
+    try {
+      await reloadOutboundSheet()
+      await refetch()
+      await qc.invalidateQueries({ queryKey: ['surtido-lote-estado'] })
+      toast.success(t('surtido.lote.refrescar.exito'))
+    } catch {
+      toast.error(t('surtido.lote.refrescar.error'))
+    } finally {
+      setIsReloading(false)
+      focusScan()
+    }
+  }
+
   // Los botones de operación (cancelar/confirmar/panel) viven en la cabecera
   // compartida de la página — no en una barra propia de este componente. Mismo
   // mecanismo que ya usa TabSession para el modo por orden (onSessionChange).
@@ -304,13 +321,15 @@ export default function ValidarPorLote({ tabId, fecha, isActive, onSessionChange
       // vuelva la red (ver encolarCommit).
       canConfirm: canCreate && lote.summary.cajasValidadas > 0,
       onConfirm: abrirConfirmacion,
+      onRefresh: handleManualRefresh,
+      isRefreshing: isReloading,
       panelCount: pool.orders.length,
       panelVisible: sidebarVisible,
       onTogglePanel: () => setSidebarVisible(v => !v),
     })
   }, [
     onSessionChange, isActive, pool.orders.length, fecha, isOffline,
-    lote.summary.cajasValidadas, canCreate, sidebarVisible,
+    lote.summary.cajasValidadas, canCreate, sidebarVisible, isReloading,
   ]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (isLoading) {

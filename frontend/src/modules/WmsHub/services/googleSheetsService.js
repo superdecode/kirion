@@ -651,6 +651,13 @@ export async function refreshSheet(type) {
   return loadSheet(type, true)
 }
 
+// Manual refresh: downloads the complete outbound sheet again. Strict, so a failed
+// download is reported instead of silently serving old rows, and the current cache is kept.
+export async function reloadOutboundSheet() {
+  invalidateUrlCache()
+  return loadSheet('outbound', true, true, false)
+}
+
 export function getCacheTimestamp(type) {
   return cache[type].ts || null
 }

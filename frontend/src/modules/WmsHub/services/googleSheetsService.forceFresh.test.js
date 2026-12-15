@@ -13,7 +13,7 @@ vi.mock('../../../core/offline/kvStore', () => {
 
 import { kvSet, kvGet } from '../../../core/offline/kvStore';
 import api from '../../../core/services/api';
-import { getOutboundList, invalidateUrlCache, resetOutboundPersistState, refreshSheet, warmOutboundFull } from './googleSheetsService';
+import { getOutboundList, invalidateUrlCache, resetOutboundPersistState, refreshSheet, warmOutboundFull, reloadOutboundSheet } from './googleSheetsService';
 
 const store = new Map();
 beforeEach(() => {
@@ -151,5 +151,17 @@ describe('outbound import lookup', () => {
     await refreshSheet('outbound');
     mockNetwork({ up: false });
     await expect(createOutboundImportLookup()).rejects.toThrow('Network Error');
+  });
+});
+
+describe('reloadOutboundSheet', () => {
+  it('downloads again even with a fresh cache and fails loudly when the network is down', async () => {
+    mockNetwork({ up: true });
+    await reloadOutboundSheet();
+    const before = api.get.mock.calls.filter(([u]) => u === '/wmshub/proxy/sheet').length;
+    await reloadOutboundSheet();
+    expect(api.get.mock.calls.filter(([u]) => u === '/wmshub/proxy/sheet').length).toBe(before + 1);
+    mockNetwork({ up: false });
+    await expect(reloadOutboundSheet()).rejects.toThrow('Network Error');
   });
 });
