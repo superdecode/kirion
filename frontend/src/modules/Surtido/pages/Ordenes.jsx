@@ -9,7 +9,7 @@ import {
   Package2, Truck, ScanBarcode, Copy, Check, Eye, ClipboardList,
   User, Clock, BarChart3, RefreshCw, Database, CheckCircle2,
   MapPin, Timer, XCircle, AlertCircle, Edit3, BadgeCheck, Download,
-  ListFilter, CalendarClock, Save, ArrowUpDown, ArrowUp, ArrowDown, ShieldAlert, Printer,
+  Layers, ListChecks, ListFilter, CalendarClock, Save, ArrowUpDown, ArrowUp, ArrowDown, ShieldAlert, Printer,
 } from 'lucide-react'
 import Header from '../../../core/components/layout/Header'
 import LoadingSpinner from '../../../core/components/common/LoadingSpinner'
@@ -36,6 +36,7 @@ import api from '../../../core/services/api'
 import { getBoxStock } from '../../Inventario/services/inventarioService'
 import { normalizeCodeFast } from '../../Shared/Wms/normalizeCode'
 import PrintSurtidoUbicaciones from '../components/PrintSurtidoUbicaciones'
+import ConsolidatedPickModal from '../components/ConsolidatedPickModal'
 import ModuleLimitBanner from '../../../core/components/common/ModuleLimitBanner'
 import StatusPill from '../../../core/components/common/StatusPill'
 import { useModuleUsage } from '../../../core/hooks/useModuleUsage'
@@ -1178,6 +1179,7 @@ export default function Ordenes() {
 
   const [refreshing, setRefreshing] = useState(false)
   const [exportingDetailed, setExportingDetailed] = useState(false)
+  const [waveObcs, setWaveObcs] = useState(null)
   const [printData, setPrintData] = useState(null)
   const [printLoading, setPrintLoading] = useState(false)
   const [printModalOpen, setPrintModalOpen] = useState(false)
@@ -2060,6 +2062,11 @@ export default function Ordenes() {
               />
             </div>
             {canUpdateOrders && (
+              <button className="btn-ghost text-xs inline-flex items-center gap-1.5" onClick={() => setWaveObcs(activeRecords.map(r => r.outboundOrderNo))}>
+                <Layers size={14} /> {t('surtido.ola.button')}
+              </button>
+            )}
+            {canUpdateOrders && (
               <button data-tour="sur-btn-surtidores" className="hidden sm:inline-flex btn-ghost text-xs items-center gap-1.5" onClick={() => setShowSurtidoresModal(true)}>
                 <Users size={14} /> {t('surtido.ordenes.manage_surtidores')}
               </button>
@@ -2414,6 +2421,7 @@ export default function Ordenes() {
                 onExportDetailed={handleExportDetailed}
                 exportingDetailed={exportingDetailed}
                 onPrintUbicaciones={handlePrintUbicaciones}
+                onConsolidated={canUpdateOrders ? setWaveObcs : undefined}
                 printLoading={printLoading}
                 canAssign={canUpdateOrders}
                 canQuickEdit={canUpdateOrders}
@@ -2531,6 +2539,10 @@ export default function Ordenes() {
           )}
         </div>
       </Modal>
+
+      {waveObcs && (
+        <ConsolidatedPickModal obcs={waveObcs} trackingMap={trackingMap} surtidores={surtidores} onClose={() => setWaveObcs(null)} />
+      )}
 
       {printModalOpen && (
         <div className="fixed inset-0 z-[200] flex items-center justify-center">
@@ -2880,10 +2892,11 @@ const WmsRow = memo(function WmsRow({ r, tracking, isChecked, onToggle, onView, 
   prev.r === next.r
 )
 
-function WmsTable({ records, allFilteredObcs, trackingMap, surtidores, onAssign, onBulkAssign, onView, onQuickEdit, onValidate, onBulkStatus, onExportSelected, onExportAll, onExportDetailed, exportingDetailed, onPrintUbicaciones, printLoading, onBulkForceClose, canAssign, canQuickEdit, canValidate, canExport, t, page, totalPages, pageSize, total, onPageChange, onPageSizeChange, showScannedColumn = true }) {
+function WmsTable({ records, allFilteredObcs, trackingMap, surtidores, onAssign, onBulkAssign, onView, onQuickEdit, onValidate, onBulkStatus, onExportSelected, onExportAll, onExportDetailed, exportingDetailed, onPrintUbicaciones, onConsolidated, printLoading, onBulkForceClose, canAssign, canQuickEdit, canValidate, canExport, t, page, totalPages, pageSize, total, onPageChange, onPageSizeChange, showScannedColumn = true }) {
   const [selected, setSelected] = useState(new Set())
   const [bulkAssignOpen, setBulkAssignOpen] = useState(false)
   const [bulkStatusOpen, setBulkStatusOpen] = useState(false)
+  const [bulkActionsOpen, setBulkActionsOpen] = useState(false)
   const [bulkSurtidorId, setBulkSurtidorId] = useState('')
   const [bulkStatus, setBulkStatus] = useState('sorting')
   const [sortKey, setSortKey] = useState('date')
@@ -2956,7 +2969,7 @@ function WmsTable({ records, allFilteredObcs, trackingMap, surtidores, onAssign,
       initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}>
 
-      {someChecked && (canExport || canAssign || canQuickEdit) && (
+      {someChecked && (canExport || canAssign || canQuickEdit || onBulkForceClose || onConsolidated) && (
         <div className="flex items-center gap-3 px-4 py-2.5 bg-primary-50 border-b border-primary-100 flex-wrap">
           <span className="text-xs text-primary-700 font-semibold tabular-nums">
             {t('surtido.ordenes.bulk.n_selected').replace('{n}', selected.size)}
@@ -2971,64 +2984,75 @@ function WmsTable({ records, allFilteredObcs, trackingMap, surtidores, onAssign,
               {t('surtido.ordenes.bulk.select_all_filter').replace('{n}', allFilteredObcs.length)}
             </button>
           )}
-          {canAssign && (
-            <button
-              className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-primary-600 text-white hover:bg-primary-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              onClick={() => setBulkAssignOpen(true)}
-              disabled={assignableSelectedObcs.length === 0}>
-              <UserCheck size={12} /> {t('surtido.ordenes.bulk.assign')}
-            </button>
-          )}
-          {canQuickEdit && (
-            <button
-              className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-white text-primary-700 border border-primary-200 hover:bg-primary-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              onClick={() => setBulkStatusOpen(true)}
-              disabled={statusEditableSelectedObcs.length === 0}>
-              <ClipboardList size={12} /> {t('surtido.ordenes.bulk.status')}
-            </button>
-          )}
-          {canExport && (
-            <button
-              className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-success-600 text-white hover:bg-success-700 transition-colors"
-              onClick={() => { onExportSelected([...selected]); setSelected(new Set()) }}>
-              <Download size={12} /> {t('common.export')} ({selected.size})
-            </button>
-          )}
-          {canExport && onExportDetailed && (
-            <button
-              className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-white text-violet-700 border border-violet-200 hover:bg-violet-50 disabled:opacity-50 transition-colors"
-              onClick={onExportDetailed}
-              disabled={exportingDetailed}
-              title={t('surtido.ordenes.bulk.export_detail')}>
-              {exportingDetailed ? <Loader2 size={12} className="animate-spin" /> : <Download size={12} />}
-              {t('surtido.ordenes.bulk.export_detail')}
-            </button>
-          )}
-          {onPrintUbicaciones && (
-            <button
-              className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-white text-sky-700 border border-sky-200 hover:bg-sky-50 disabled:opacity-50 transition-colors"
-              onClick={() => { onPrintUbicaciones([...selected]); setSelected(new Set()) }}
-              disabled={printLoading || selected.size === 0}
-              title={t('surtido.ordenes.bulk.print_locations')}>
-              {printLoading ? <Loader2 size={12} className="animate-spin" /> : <Printer size={12} />}
-              {t('surtido.ordenes.bulk.print_locations')}
-            </button>
-          )}
-          {onBulkForceClose && (
-            <button
-              className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-white text-danger-700 border border-danger-200 hover:bg-danger-50 transition-colors"
-              onClick={() => { onBulkForceClose([...selected]); setSelected(new Set()) }}
-              title={t('surtido.ordenes.bulk.force_close_title')}>
-              <ShieldAlert size={12} /> {t('surtido.ordenes.bulk.force_close')}
-            </button>
-          )}
           <button
-            className="inline-flex items-center gap-1 text-xs text-warm-500 hover:text-warm-700 transition-colors ml-auto"
+            className="inline-flex items-center gap-1 text-xs text-warm-500 hover:text-warm-700 transition-colors"
             onClick={() => setSelected(new Set())}>
             <X className="w-3 h-3" /> {t('common.clear')}
           </button>
+          <div className="flex items-center gap-2 flex-wrap justify-end ml-auto">
+            {(canAssign || canQuickEdit || onBulkForceClose) && (
+              <button
+                className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border bg-transparent disabled:opacity-50 disabled:cursor-not-allowed transition-colors border-primary-300 text-primary-700 hover:bg-primary-100"
+                onClick={() => setBulkActionsOpen(true)}>
+                <ListChecks size={12} /> {t('surtido.ordenes.bulk.actions')}
+              </button>
+            )}
+            {onPrintUbicaciones && (
+              <button
+                className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border bg-transparent disabled:opacity-50 disabled:cursor-not-allowed transition-colors border-sky-300 text-sky-700 hover:bg-sky-50"
+                onClick={() => { onPrintUbicaciones([...selected]); setSelected(new Set()) }}
+                disabled={printLoading || selected.size === 0}>
+                {printLoading ? <Loader2 size={12} className="animate-spin" /> : <Printer size={12} />}
+                {t('surtido.ordenes.bulk.print_locations')}
+              </button>
+            )}
+            {canExport && onExportDetailed && (
+              <button
+                className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border bg-transparent disabled:opacity-50 disabled:cursor-not-allowed transition-colors border-violet-300 text-violet-700 hover:bg-violet-50"
+                onClick={onExportDetailed}
+                disabled={exportingDetailed}>
+                {exportingDetailed ? <Loader2 size={12} className="animate-spin" /> : <Download size={12} />}
+                {t('surtido.ordenes.bulk.export_detail')}
+              </button>
+            )}
+            {onConsolidated && (
+              <button
+                className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border bg-transparent disabled:opacity-50 disabled:cursor-not-allowed transition-colors border-amber-400 text-amber-700 hover:bg-amber-50"
+                onClick={() => onConsolidated([...selected])}>
+                <Layers size={12} /> {t('surtido.ola.button')}
+              </button>
+            )}
+            {canExport && (
+              <button
+                className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border border-success-600 bg-success-600 text-white hover:bg-success-700 transition-colors"
+                onClick={() => { onExportSelected([...selected]); setSelected(new Set()) }}>
+                <Download size={12} /> {t('common.export')} ({selected.size})
+              </button>
+            )}
+          </div>
         </div>
       )}
+
+      <Modal isOpen={bulkActionsOpen} onClose={() => setBulkActionsOpen(false)} title={t('surtido.ordenes.bulk.actions')} icon={ListChecks}>
+        <p className="text-xs text-warm-500 mb-3">{t('surtido.ordenes.bulk.n_selected').replace('{n}', selected.size)}</p>
+        <div className="space-y-2">
+          {[
+            canAssign && { key: 'assign', icon: UserCheck, label: t('surtido.ordenes.bulk.assign'), tone: 'border-primary-300 text-primary-700 hover:bg-primary-50',
+              disabled: assignableSelectedObcs.length === 0, run: () => setBulkAssignOpen(true) },
+            canQuickEdit && { key: 'status', icon: ClipboardList, label: t('surtido.ordenes.bulk.status'), tone: 'border-primary-300 text-primary-700 hover:bg-primary-50',
+              disabled: statusEditableSelectedObcs.length === 0, run: () => setBulkStatusOpen(true) },
+            onBulkForceClose && { key: 'force', icon: ShieldAlert, label: t('surtido.ordenes.bulk.force_close'), tone: 'border-danger-300 text-danger-700 hover:bg-danger-50',
+              hint: t('surtido.ordenes.bulk.force_close_title'), run: () => { onBulkForceClose([...selected]); setSelected(new Set()) } },
+          ].filter(Boolean).map(({ key, icon: Icon, label, tone, disabled, hint, run }) => (
+            <button key={key} disabled={disabled}
+              className={`w-full flex items-center gap-3 rounded-xl border px-4 py-3 text-left text-sm font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${tone}`}
+              onClick={() => { setBulkActionsOpen(false); run() }}>
+              <Icon size={16} className="shrink-0" />
+              <span>{label}{hint && <span className="block text-[11px] font-normal text-warm-500">{hint}</span>}</span>
+            </button>
+          ))}
+        </div>
+      </Modal>
 
       <div className="overflow-x-auto table-scroll">
         <table className="w-full text-sm">

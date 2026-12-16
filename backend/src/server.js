@@ -73,6 +73,7 @@ import devDashboardRoutes from './modules/devoluciones/routes/dashboard.routes.j
 import invDashboardRoutes from './modules/inventory/routes/dashboard.routes.js'
 import surtidoDashboardRoutes from './modules/wms/routes/surtido.dashboard.routes.js'
 import pickBatchRoutes from './modules/wms/routes/pickBatch.routes.js'
+import pickWaveRoutes from './modules/wms/routes/pickWave.routes.js'
 
 // Node's fetch/undici can emit an async 'error' after a request's own promise
 // chain has already settled (e.g. an HTTP/2 stream reset from an upstream
@@ -269,6 +270,7 @@ app.use('/api/devoluciones', tenantContext, tenantDB, moduleGuard('devoluciones'
 // WMS Hub module (Surtido) — specific routes before catch-all
 app.use('/api/wmshub/dashboard', tenantContext, tenantDB, moduleGuard('surtido'), surtidoDashboardRoutes)
 app.use('/api/wmshub/pick-batch', tenantContext, tenantDB, moduleGuard('surtido'), pickBatchRoutes)
+app.use('/api/wmshub/pick-waves', tenantContext, tenantDB, moduleGuard('surtido'), pickWaveRoutes)
 app.use('/api/wmshub/inventory-import', tenantContext, tenantDB, moduleGuard('surtido'), inventoryImportRoutes)
 app.use('/api/wmshub/surtido-import', tenantContext, tenantDB, moduleGuard('surtido'), surtidoImportRoutes)
 app.use('/api/wmshub', tenantContext, tenantDB, moduleGuard('surtido'), wmsHubRoutes)

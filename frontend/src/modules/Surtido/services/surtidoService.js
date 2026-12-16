@@ -173,3 +173,10 @@ const postSurtidoImport = (action, payload) =>
 
 export const previewSurtidoImport = (payload) => postSurtidoImport('preview', payload)
 export const commitSurtidoImport = (payload) => postSurtidoImport('commit', payload)
+
+// Olas de surtido consolidado
+export const getPickWaves = () => api.get('/wmshub/pick-waves').then(r => r.data)
+export const createPickWaves = (waves) => api.post('/wmshub/pick-waves', { waves }).then(r => r.data)
+export const assignPickWave = (id, surtidorId) => api.patch(`/wmshub/pick-waves/${id}`, { surtidor_id: surtidorId }).then(r => r.data)
+export const releasePickWave = (id, obc) => api.delete(`/wmshub/pick-waves/${id}`, { params: obc ? { obc } : {} }).then(r => r.data)
+export const getBoxLocations = (codes) => api.post('/wmshub/box-locations', { codes }).then(r => r.data)
