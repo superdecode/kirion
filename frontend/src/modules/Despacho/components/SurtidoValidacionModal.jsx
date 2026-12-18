@@ -41,12 +41,12 @@ function InfoBlock({ icon: Icon, label, value, tone = 'warm' }) {
     accent: 'border-accent-100/80 bg-accent-50/55 text-accent-600',
   }[tone]
   return (
-    <div className={`rounded-xl border px-2.5 py-2 ${toneCls}`}>
-      <div className="flex items-center gap-2.5">
-        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white shadow-sm"><Icon className="h-3.5 w-3.5" /></div>
+    <div className={`rounded-2xl border px-3 py-2.5 ${toneCls}`}>
+      <div className="flex items-center gap-3">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white shadow-sm"><Icon className="h-4 w-4" /></div>
         <div className="min-w-0 flex-1">
-          <p className="text-[9px] font-semibold uppercase tracking-[0.16em] opacity-70">{label}</p>
-          <p className="mt-0.5 truncate text-[11px] font-bold text-warm-800" title={String(value ?? '')}>{value ?? '—'}</p>
+          <p className="text-[10px] font-semibold uppercase tracking-[0.18em] opacity-70">{label}</p>
+          <p className="mt-0.5 truncate text-sm font-bold text-warm-800" title={String(value ?? '')}>{value ?? '—'}</p>
         </div>
       </div>
     </div>
@@ -56,7 +56,7 @@ function InfoBlock({ icon: Icon, label, value, tone = 'warm' }) {
 const matches = (q, ...values) => !q || values.some((v) => String(v ?? '').toLowerCase().includes(q))
 const when = (v) => (v ? fmtDateTime(v) : '—')
 
-const TH = 'table-header !px-3 !py-2 !text-[10px]'
+const TH = 'table-header !px-3 !py-2 !text-[11px]'
 const TD = 'table-cell !px-3 !py-1.5'
 
 /**
@@ -106,7 +106,7 @@ export default function SurtidoValidacionModal({ obc, despachoCodes = [], onClos
       {loading ? <LoadingSpinner /> : surtido.isError ? (
         <p role="alert" className="py-10 text-center text-xs text-danger-600">{t('desp.surtidoVal.error')}</p>
       ) : (
-        <div className="space-y-3 text-xs">
+        <div className="space-y-3 text-sm">
           <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
             <InfoBlock icon={CalendarClock} label={t('desp.surtidoVal.firstValidation')} value={when(first)} tone="primary" />
             <InfoBlock icon={Clock} label={t('desp.surtidoVal.lastValidation')} value={when(last)} tone="primary" />
@@ -118,9 +118,9 @@ export default function SurtidoValidacionModal({ obc, despachoCodes = [], onClos
             <div className="flex" role="tablist">
               {tabs.map(([key, label, Icon, count]) => (
                 <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
-                  className={`-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 text-[11px] font-semibold transition-all ${
+                  className={`-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-semibold transition-all ${
                     tab === key ? 'border-primary-500 text-primary-700' : 'border-transparent text-warm-400 hover:text-warm-600'}`}>
-                  <Icon className="h-3 w-3" /> {label}
+                  <Icon className="h-3.5 w-3.5" /> {label}
                   <span className={`rounded-full px-1.5 text-[10px] ${key === 'rejections' && count > 0 ? 'bg-danger-100 text-danger-700' : 'bg-warm-100 text-warm-600'}`}>{count}</span>
                 </button>
               ))}
@@ -134,9 +134,9 @@ export default function SurtidoValidacionModal({ obc, despachoCodes = [], onClos
 
           {tab === 'system' && (
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] text-warm-500">{t('desp.surtidoVal.registeredOf').replace('{a}', registered).replace('{b}', boxes.length)}</span>
+              <span className="text-xs text-warm-500">{t('desp.surtidoVal.registeredOf').replace('{a}', registered).replace('{b}', boxes.length)}</span>
               <button type="button" aria-pressed={onlyPending} onClick={() => setOnlyPending((v) => !v)}
-                className={`ml-auto rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                className={`ml-auto rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors ${
                   onlyPending ? 'border-warning-300 bg-warning-50 text-warning-700' : 'border-warm-200 text-warm-500 hover:bg-warm-50'}`}>
                 {t('desp.surtidoVal.onlyPending')} ({boxes.length - registered})
               </button>
@@ -145,7 +145,7 @@ export default function SurtidoValidacionModal({ obc, despachoCodes = [], onClos
 
           <div className="overflow-x-auto rounded-xl border border-warm-100">
             {tab === 'validation' && (
-              <table className="w-full text-[11px]">
+              <table className="w-full text-[13px]">
                 <thead className="sticky top-0 border-b border-warm-100 bg-warm-50">
                   <tr>
                     <th className={TH}>{t('desp.surtidoVal.col.date')}</th><th className={TH}>{t('desp.surtidoVal.col.person')}</th>
@@ -169,7 +169,7 @@ export default function SurtidoValidacionModal({ obc, despachoCodes = [], onClos
             )}
 
             {tab === 'system' && (system.isLoading ? <LoadingSpinner /> : (
-              <table className="w-full text-[11px]">
+              <table className="w-full text-[13px]">
                 <thead className="sticky top-0 border-b border-warm-100 bg-warm-50">
                   <tr>
                     <th className={`${TH} w-10`}>#</th><th className={TH}>{t('desp.surtidoVal.col.box')}</th><th className={TH}>{t('desp.surtidoVal.col.type')}</th>
@@ -192,7 +192,7 @@ export default function SurtidoValidacionModal({ obc, despachoCodes = [], onClos
             ))}
 
             {tab === 'rejections' && (
-              <table className="w-full text-[11px]">
+              <table className="w-full text-[13px]">
                 <thead className="sticky top-0 border-b border-warm-100 bg-warm-50">
                   <tr>
                     <th className={TH}>{t('desp.surtidoVal.col.date')}</th><th className={TH}>{t('desp.surtidoVal.col.person')}</th><th className={TH}>{t('desp.surtidoVal.col.reason')}</th>
