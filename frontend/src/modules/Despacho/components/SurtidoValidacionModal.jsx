@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Boxes, Check, ClipboardList, Clock, Copy, MapPin, ScanBarcode, Search, ShieldAlert, User, CalendarClock, CheckCircle2 } from 'lucide-react'
+import { Boxes, Check, Route, ClipboardList, Clock, Copy, MapPin, ScanBarcode, Search, ShieldAlert, User, CalendarClock, CheckCircle2 } from 'lucide-react'
 import Modal from '../../../core/components/common/Modal'
 import LoadingSpinner from '../../../core/components/common/LoadingSpinner'
 import StatusPill from '../../../core/components/common/StatusPill'
@@ -84,6 +84,7 @@ export default function SurtidoValidacionModal({ obc, despachoCodes = [], onClos
   const validations = surtido.data?.data?.validations ?? []
   const rejections = surtido.data?.data?.rejections ?? []
   const packages = system.data?.data?.packageList ?? []
+  const rastreo = surtido.data?.data?.rastreo ?? null
 
   const surtidoKeys = useMemo(() => keySet(validations.map((r) => r.code)), [validations])
   const despachoKeys = useMemo(() => keySet(despachoCodes), [despachoCodes])
@@ -116,11 +117,18 @@ export default function SurtidoValidacionModal({ obc, despachoCodes = [], onClos
         <p role="alert" className="py-10 text-center text-xs text-danger-600">{t('desp.surtidoVal.error')}</p>
       ) : (
         <div className="space-y-3 text-sm">
-          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
             <InfoBlock icon={CalendarClock} label={t('desp.surtidoVal.firstValidation')} value={<DateStack value={first} large />} tone="primary" />
             <InfoBlock icon={Clock} label={t('desp.surtidoVal.lastValidation')} value={<DateStack value={last} large />} tone="primary" />
             <InfoBlock icon={Boxes} label={t('desp.surtidoVal.systemBoxes')} value={system.isLoading ? '…' : boxes.length} />
             <InfoBlock icon={CheckCircle2} label={t('desp.surtidoVal.validated')} value={validatedTotal} tone="success" />
+            <InfoBlock icon={Route} label={t('desp.surtidoVal.rastreo')} tone={rastreo ? 'accent' : 'warm'}
+              value={rastreo ? (
+                <span className="block leading-tight">
+                  <span className="block">{t(`desp.surtidoVal.rastreoEstado.${rastreo.estado}`) || rastreo.estado}</span>
+                  <span className="block font-mono text-[10px] font-semibold text-warm-400">{rastreo.folio}</span>
+                </span>
+              ) : t('desp.surtidoVal.rastreoNone')} />
           </div>
 
           <div className="flex flex-wrap items-center gap-2 border-b border-warm-100">
@@ -144,6 +152,11 @@ export default function SurtidoValidacionModal({ obc, despachoCodes = [], onClos
           {tab === 'system' && (
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs text-warm-500">{t('desp.surtidoVal.registeredOf').replace('{a}', registered).replace('{b}', boxes.length)}</span>
+              {rastreo && (
+                <span className="text-xs text-warm-500">
+                  {t('desp.surtidoVal.rastreo')}: {Object.entries(rastreo.cajas.by_estado).map(([k, n]) => `${t(`desp.surtidoVal.rastreoCaja.${k}`) || k} ${n}`).join(' · ')}
+                </span>
+              )}
               <button type="button" aria-pressed={onlyPending} onClick={() => setOnlyPending((v) => !v)}
                 className={`ml-auto rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors ${
                   onlyPending ? 'border-warning-300 bg-warning-50 text-warning-700' : 'border-warm-200 text-warm-500 hover:bg-warm-50'}`}>

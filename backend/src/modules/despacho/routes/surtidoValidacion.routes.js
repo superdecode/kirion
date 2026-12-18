@@ -8,6 +8,34 @@ const MAX_SCANS = 1000
 const MAX_REJECTIONS = 500
 const OBC_RE = /^[A-Za-z0-9._-]{3,64}$/
 
+// Resumen de Rastreo de la orden (folio, estado y cajas por estado); null si la orden no tiene rastreo.
+// Es un dato complementario: si falla no debe tumbar el detalle de Surtido.
+async function loadRastreo(req, obc) {
+  try {
+    const ordenRes = await req.tQuery(
+      `SELECT id, folio, estado, created_at, updated_at
+         FROM rastreo_ordenes
+        WHERE tenant_id = $1 AND outbound_order_no = $2
+        ORDER BY created_at DESC LIMIT 1`,
+      [req.tenantId, obc])
+    const orden = ordenRes.rows[0]
+    if (!orden) return null
+    const cajasRes = await req.tQuery(
+      `SELECT estado_caja, COUNT(*)::int AS total
+         FROM rastreo_cajas WHERE tenant_id = $1 AND rastreo_orden_id = $2
+        GROUP BY estado_caja`,
+      [req.tenantId, orden.id])
+    const cajas = Object.fromEntries(cajasRes.rows.map((r) => [r.estado_caja, r.total]))
+    return {
+      folio: orden.folio, estado: orden.estado, created_at: orden.created_at, updated_at: orden.updated_at,
+      cajas: { total: Object.values(cajas).reduce((a, b) => a + b, 0), by_estado: cajas },
+    }
+  } catch (err) {
+    console.error('despacho/surtido-validacion rastreo error:', err.message)
+    return null
+  }
+}
+
 // GET /api/despacho/surtido-validacion/:obc
 // Registros de validacion de Surtido de una orden, para consultarlos desde Despacho sin entrar a Surtido:
 // escaneos validos (fecha, persona, ubicacion, codigo de caja) y rechazos.
@@ -84,7 +112,8 @@ router.get('/:obc',
         }
       }
       rejections.sort((a, b) => new Date(b.at) - new Date(a.at))
-      res.json({ success: true, data: { validations, rejections } })
+      const rastreo = await loadRastreo(req, obc)
+      res.json({ success: true, data: { validations, rejections, rastreo } })
     } catch (err) {
       console.error('GET despacho/surtido-validacion error:', err.message)
       res.status(500).json({ success: false, error: 'Error obteniendo los registros de Surtido' })
