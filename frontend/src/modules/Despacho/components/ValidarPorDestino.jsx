@@ -1996,15 +1996,17 @@ export default function ValidarPorDestino({ folioId }) {
                       ? 'border-success-200 bg-gradient-to-br from-success-50/60 via-white to-white'
                       : 'border-warm-200/90 bg-white hover:border-primary-100 hover:shadow-[0_14px_28px_-18px_rgba(37,99,235,0.3)]'
                   }`}>
-                    <button
-                      type="button"
-                      onClick={(event) => { event.stopPropagation(); setSurtidoObc(order.outbound_order_no) }}
-                      title={t('desp.surtidoVal.open')}
-                      aria-label={`${t('desp.surtidoVal.open')} ${order.outbound_order_no}`}
-                      className="absolute right-2.5 top-2.5 flex h-7 w-7 items-center justify-center rounded-lg border border-warm-100 bg-white text-warm-400 transition-all hover:border-primary-200 hover:bg-primary-50 hover:text-primary-600"
-                    >
-                      <ChevronRight className="h-4 w-4" />
-                    </button>
+                    {Number(order.surtido_validadas) > 0 && (
+                      <button
+                        type="button"
+                        onClick={(event) => { event.stopPropagation(); setSurtidoObc(order.outbound_order_no) }}
+                        title={t('desp.surtidoVal.open')}
+                        aria-label={`${t('desp.surtidoVal.open')} ${order.outbound_order_no}`}
+                        className="absolute right-2 top-2.5 p-0.5 text-warm-300 transition-colors hover:text-primary-600"
+                      >
+                        <ChevronRight className="h-4 w-4" />
+                      </button>
+                    )}
                     {/* OBC — full code, own row */}
                     <button
                       type="button"
@@ -2016,7 +2018,7 @@ export default function ValidarPorDestino({ folioId }) {
                         } catch {}
                       }}
                       title="Copiar orden"
-                      className="group flex w-full items-start gap-2 text-left mb-1.5 pr-8"
+                      className="group flex w-full items-start gap-2 text-left mb-1.5 pr-6"
                     >
                       <span className="min-w-0 flex-1 font-mono text-[12.5px] font-black leading-snug text-primary-700 break-all">
                         {order.outbound_order_no}
@@ -2475,7 +2477,13 @@ export default function ValidarPorDestino({ folioId }) {
         <p className="text-sm text-warm-700">{t('desp.validar.destino.cancelConfirm')}</p>
       </Modal>
 
-      {surtidoObc && <SurtidoValidacionModal obc={surtidoObc} onClose={() => setSurtidoObc(null)} />}
+      {surtidoObc && (() => {
+        const surtidoOrder = orders.find(o => o.outbound_order_no === surtidoObc)
+        const despachoCodes = scans
+          .filter(s => !s.es_sku && (s.matched_order_no === surtidoObc || (surtidoOrder && s.folio_order_id === surtidoOrder.id)))
+          .map(s => s.codigo_caja)
+        return <SurtidoValidacionModal obc={surtidoObc} despachoCodes={despachoCodes} onClose={() => setSurtidoObc(null)} />
+      })()}
     </div>
   )
 }
