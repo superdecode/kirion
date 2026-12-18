@@ -66,7 +66,7 @@ function DateStack({ value, large = false }) {
 }
 
 const TH = 'table-header !px-3 !py-2 !text-[11px]'
-const TD = 'table-cell !px-3 !py-1.5'
+const TD = 'table-cell !px-3 !py-1.5 !text-[10px]'
 
 /**
  * Detalle de una orden desde Despacho. Por defecto muestra la validacion de Surtido (fecha, persona, ubicacion, caja);
