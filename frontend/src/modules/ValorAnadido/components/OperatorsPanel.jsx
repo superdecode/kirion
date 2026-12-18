@@ -5,6 +5,7 @@ import { useI18nStore } from '../../../core/stores/i18nStore'
 import { useToastStore } from '../../../core/stores/toastStore'
 import { createOperator, updateOperator, deactivateOperator } from '../services/valorAnadidoService'
 import CatalogCard, { useCatalogSearch, upper } from './CatalogCard'
+import { apiErrorText } from '../utils/apiError'
 
 /** Operadores de etiquetado: catalogo propio, no se mezcla con los surtidores. */
 export default function OperatorsPanel({ operators, teams, canCreate, canUpdate, canDelete }) {
@@ -20,7 +21,7 @@ export default function OperatorsPanel({ operators, teams, canCreate, canUpdate,
     qc.invalidateQueries({ queryKey: ['va-operators'] }),
     qc.invalidateQueries({ queryKey: ['va-teams'] }),
   ])
-  const fail = (err) => toast.error(err?.response?.data?.error || t('toast.error'))
+  const fail = (err) => toast.error(apiErrorText(err, t))
   const add = useMutation({ mutationFn: createOperator, onSuccess: () => { setNombre(''); refresh() }, onError: fail })
   const rename = useMutation({ mutationFn: (v) => updateOperator(v.id, { nombre: v.nombre }), onSuccess: () => { setEditing(null); refresh() }, onError: fail })
   const remove = useMutation({ mutationFn: deactivateOperator, onSuccess: refresh, onError: fail })

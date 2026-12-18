@@ -13,6 +13,7 @@ import { addOrderNote, getOrderEvents } from '../services/valorAnadidoService'
 import LabelConfigForm from './LabelConfigForm'
 import HistoryList from './HistoryList'
 import AnomalySection, { canMarkAnomaly } from './AnomalySection'
+import { apiErrorText } from '../utils/apiError'
 
 const TONES = {
   warm: 'border-warm-100/80 bg-white/85 text-warm-500',
@@ -59,7 +60,7 @@ function Notes({ obc, notes, canAdd }) {
   const add = useMutation({
     mutationFn: () => addOrderNote(obc, text.trim()),
     onSuccess: () => { setText(''); qc.invalidateQueries({ queryKey: ['va-events', obc] }) },
-    onError: (err) => toast.error(err?.response?.data?.error || t('toast.error')),
+    onError: (err) => toast.error(apiErrorText(err, t)),
   })
   return (
     <div>

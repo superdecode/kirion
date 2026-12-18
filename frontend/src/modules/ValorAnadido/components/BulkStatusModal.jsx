@@ -9,6 +9,7 @@ import { orderPayload } from '../utils/etiquetado'
 import { runEach } from '../utils/bulk'
 import { ANOMALY_REASONS } from './AnomalySection'
 import BulkResults from './BulkResults'
+import { apiErrorText } from '../utils/apiError'
 
 /** Cambio de estado de las ordenes seleccionadas. Solo ofrece lo que permite el rol. */
 export default function BulkStatusModal({ rows, can, onClose, onDone }) {
@@ -45,7 +46,7 @@ export default function BulkStatusModal({ rows, can, onClose, onDone }) {
       if (ok === list.length) onDone()
       else setResults(list)
     } catch (err) {
-      toast.error(err?.response?.data?.error || t('toast.error'))
+      toast.error(apiErrorText(err, t))
     } finally {
       setBusy(false)
     }

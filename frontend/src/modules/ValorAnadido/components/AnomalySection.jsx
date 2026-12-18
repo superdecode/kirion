@@ -5,6 +5,7 @@ import { useI18nStore } from '../../../core/stores/i18nStore'
 import { useToastStore } from '../../../core/stores/toastStore'
 import { fmtDateTime } from '../../../core/utils/dateFormat'
 import { markAnomaly, resolveAnomaly } from '../services/valorAnadidoService'
+import { apiErrorText } from '../utils/apiError'
 
 export const ANOMALY_REASONS = ['material_no_encontrado', 'orden_no_encontrada', 'otro']
 
@@ -29,7 +30,7 @@ export default function AnomalySection({ row, canResolve, open, onClose }) {
     qc.invalidateQueries({ queryKey: ['va-overview'] })
     qc.invalidateQueries({ queryKey: ['va-events', row.obc] })
   }
-  const fail = (err) => toast.error(err?.response?.data?.error || t('toast.error'))
+  const fail = (err) => toast.error(apiErrorText(err, t))
   const mark = useMutation({ mutationFn: () => markAnomaly(row.obc, { motivo, nota: nota.trim(), cajas: row.cajas }), onSuccess: done, onError: fail })
   const resolve = useMutation({ mutationFn: () => resolveAnomaly(row.obc), onSuccess: done, onError: fail })
 

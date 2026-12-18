@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useCallback } from 'react'
-import { Download, UserCheck, Users } from 'lucide-react'
+import { UserCheck, Users } from 'lucide-react'
 import Header from '../../../core/components/layout/Header'
 import LoadingSpinner from '../../../core/components/common/LoadingSpinner'
 import Modal from '../../../core/components/common/Modal'
@@ -25,6 +25,7 @@ import OrderDetailModal from '../components/OrderDetailModal'
 import ReopenModal from '../components/ReopenModal'
 import MembersModal from '../components/MembersModal'
 import OperatorsView from '../components/OperatorsView'
+import { apiErrorText } from '../utils/apiError'
 
 const defaultWindow = () => { const to = addDays(getToday(), 7); return { dateFrom: subtractDays(to, 30), dateTo: to } }
 
@@ -97,7 +98,6 @@ export default function Ordenes() {
         <DataSyncStatus records={data.records.length} updatedAt={data.updatedAt} onRefresh={data.refetchAll} refreshing={data.refreshing} />
       </div>
       <button type="button" className="btn-ghost inline-flex items-center gap-1.5 text-xs" onClick={() => setOperatorsOpen(true)}><Users size={14} /> {t('va.operators.manage')}</button>
-      {can.export && <button type="button" className="btn-ghost inline-flex items-center gap-1.5 text-xs" onClick={() => doExport()}><Download size={14} /> {t('va.export')}</button>}
     </div>
   )
 
@@ -113,7 +113,7 @@ export default function Ordenes() {
       <OrderTabs selected={filters.tab} counts={counts} onChange={(tab) => patch({ tab })} />
 
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
-        {data.isError && <p role="alert" className="rounded-xl bg-danger-50 px-3 py-2 text-xs font-semibold text-danger-700">{t('va.loadError')} {data.error?.response?.data?.error || data.error?.message}</p>}
+        {data.isError && <p role="alert" className="rounded-xl bg-danger-50 px-3 py-2 text-xs font-semibold text-danger-700">{t('va.loadError')} {data.error?.response?.data?.error ? apiErrorText(data.error, t) : data.error?.message}</p>}
         {!data.backendOnline && <p className="rounded-xl bg-warning-100 px-3 py-2 text-xs font-semibold text-warning-800">{t('va.offline')}</p>}
         {completeMode && can.complete && (
           <CompleteMode operators={data.operators} teams={data.teams} index={data.index} vaMap={data.vaMap}

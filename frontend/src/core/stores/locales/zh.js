@@ -1,5 +1,8 @@
 // Auto-split from i18nStore.js — Chinese dictionary, lazy-loaded.
+import valorAnadido from './valorAnadido.zh.js'
+
 export default {
+    ...valorAnadido,
     // General / 通用
     'app.name': 'Kirion',
     'app.subtitle': '辅助系统',
@@ -2091,8 +2094,8 @@ export default {
     'perm.sub.inventario.rastreo':    '追踪',
     'perm.sub.inventario.admin':      '管理',
     'perm.group.surtido':             '拣货',
-    'perm.group.va':                  '增值服务',
-    'nav.va':                         '增值服务（贴标）',
+    'perm.group.va':                  '增值',
+    'nav.va':                         '增值',
     'nav.va.ordenes':                 '贴标订单',
     'nav.va.productividad':           '效率报表',
     'perm.sub.surtido.ordenes':       '出库单',

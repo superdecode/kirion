@@ -15,6 +15,7 @@ import PersonDetail from '../components/PersonDetail'
 import WeekTable from '../components/WeekTable'
 import SummaryTable from '../components/SummaryTable'
 import { KpiCard, CardTitle, CreditChart, Ranking } from '../components/ProductivityWidgets'
+import { apiErrorText } from '../utils/apiError'
 
 const chipCls = (on) => `rounded-lg px-3 py-1.5 text-xs font-semibold transition-all duration-200 ${
   on ? 'bg-primary-600 text-white shadow-glow' : 'bg-warm-100 text-warm-600 hover:bg-warm-200 hover:text-warm-700'}`
@@ -138,7 +139,7 @@ export default function Productividad() {
 
         <div className="space-y-4 p-4">
           {summaryQuery.isLoading ? <LoadingSpinner /> : !summary ? (
-            <p role="alert" className="text-sm text-danger-600">{summaryQuery.error?.response?.data?.error || t('toast.error')}</p>
+            <p role="alert" className="text-sm text-danger-600">{apiErrorText(summaryQuery.error, t)}</p>
           ) : (
             <>
               <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

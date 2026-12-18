@@ -8,6 +8,7 @@ import { assignOrders } from '../services/valorAnadidoService'
 import { orderPayload } from '../utils/etiquetado'
 import AssigneePicker, { emptyAssignee, assigneeIsEmpty, toApiAssignee } from './AssigneePicker'
 import BulkResults from './BulkResults'
+import { apiErrorText } from '../utils/apiError'
 
 /** Asignacion directa de las ordenes ya seleccionadas en la tabla: solo falta elegir a quien. */
 export default function SelectedAssignModal({ rows, operators, teams, onClose, onDone }) {
@@ -27,7 +28,7 @@ export default function SelectedAssignModal({ rows, operators, teams, onClose, o
       if (ok === list.length) onDone()
       else setResults(list)
     },
-    onError: (err) => toast.error(err?.response?.data?.error || t('toast.error')),
+    onError: (err) => toast.error(apiErrorText(err, t)),
   })
 
   const footer = (

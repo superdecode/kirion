@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useI18nStore } from '../../../core/stores/i18nStore'
 import { useToastStore } from '../../../core/stores/toastStore'
 import { saveLabelConfig } from '../services/valorAnadidoService'
+import { apiErrorText } from '../utils/apiError'
 
 const toNumber = (value) => (value === '' ? null : Number(value))
 const digits = (value) => value.replace(/\D/g, '').slice(0, 7)
@@ -54,7 +55,7 @@ export default function LabelConfigForm({ row, canEdit }) {
       qc.invalidateQueries({ queryKey: ['va-overview'] })
       qc.invalidateQueries({ queryKey: ['va-events', row.obc] })
     },
-    onError: (err) => toast.error(err?.response?.data?.error || t('toast.error')),
+    onError: (err) => toast.error(apiErrorText(err, t)),
   })
 
   return (

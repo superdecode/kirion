@@ -6,6 +6,7 @@ import { useToastStore } from '../../../core/stores/toastStore'
 import { createTeam, updateTeam, deactivateTeam } from '../services/valorAnadidoService'
 import CatalogCard, { useCatalogSearch, upper } from './CatalogCard'
 import AssigneePicker from './AssigneePicker'
+import { apiErrorText } from '../utils/apiError'
 
 const EMPTY = { id: null, nombre: '', operatorIds: [] }
 
@@ -17,7 +18,7 @@ export default function TeamsPanel({ teams, operators, canCreate, canUpdate }) {
   const [draft, setDraft] = useState(null) // null = formulario cerrado
   const { search, setSearch, filtered } = useCatalogSearch(teams)
   const refresh = () => qc.invalidateQueries({ queryKey: ['va-teams'] })
-  const fail = (err) => toast.error(err?.response?.data?.error || t('toast.error'))
+  const fail = (err) => toast.error(apiErrorText(err, t))
 
   const save = useMutation({
     mutationFn: ({ id, nombre, operatorIds }) => {
