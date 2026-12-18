@@ -65,7 +65,7 @@ function DateStack({ value, large = false }) {
   )
 }
 
-const TH = 'table-header !px-3 !py-2 !text-[10px]'
+const TH = 'table-header !px-3 !py-2 !text-[11px]'
 const TD = 'table-cell !px-3 !py-1.5'
 
 /**
@@ -154,7 +154,7 @@ export default function SurtidoValidacionModal({ obc, despachoCodes = [], onClos
 
           <div className="overflow-x-auto rounded-xl border border-warm-100">
             {tab === 'validation' && (
-              <table className="w-full text-xs">
+              <table className="w-full text-[11px]">
                 <thead className="sticky top-0 border-b border-warm-100 bg-warm-50">
                   <tr>
                     <th className={TH}>{t('desp.surtidoVal.col.date')}</th><th className={TH}>{t('desp.surtidoVal.col.person')}</th>
@@ -178,7 +178,7 @@ export default function SurtidoValidacionModal({ obc, despachoCodes = [], onClos
             )}
 
             {tab === 'system' && (system.isLoading ? <LoadingSpinner /> : (
-              <table className="w-full text-xs">
+              <table className="w-full text-[11px]">
                 <thead className="sticky top-0 border-b border-warm-100 bg-warm-50">
                   <tr>
                     <th className={`${TH} w-10`}>#</th><th className={TH}>{t('desp.surtidoVal.col.box')}</th><th className={TH}>{t('desp.surtidoVal.col.type')}</th>
@@ -201,7 +201,7 @@ export default function SurtidoValidacionModal({ obc, despachoCodes = [], onClos
             ))}
 
             {tab === 'rejections' && (
-              <table className="w-full text-xs">
+              <table className="w-full text-[11px]">
                 <thead className="sticky top-0 border-b border-warm-100 bg-warm-50">
                   <tr>
                     <th className={TH}>{t('desp.surtidoVal.col.date')}</th><th className={TH}>{t('desp.surtidoVal.col.person')}</th><th className={TH}>{t('desp.surtidoVal.col.reason')}</th>
