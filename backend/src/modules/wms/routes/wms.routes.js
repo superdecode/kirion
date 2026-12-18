@@ -12,6 +12,7 @@ import {
 } from '../utils/pickBoxes.js'
 import { filterCsvStreamByCode, parseLookupCodes } from '../utils/sheetOrderFilter.js'
 import { readStaleSheetSnapshot } from '../utils/sheetStaleSnapshot.js'
+import { compressText, decompressToText, createGzCache } from '../utils/sheetGzCache.js'
 import { parseTrackingWindow, buildTrackingWindowClause } from '../utils/trackingWindow.js'
 import { parseScannedAt } from '../utils/scannedAt.js'
 import { runSurtidoSessionCreation } from '../utils/surtidoWriteLock.js'
@@ -155,6 +156,42 @@ async function fetchAndCacheSheet(tenantId, url, dbWriter = null) {
   // .finally() chain's own rejection from going unhandled and crashing the process.
   fetchPromise.finally(() => _inFlight.delete(cacheKey)).catch(() => {})
   return fetchPromise
+}
+
+
+// ── Copia comprimida en memoria de las hojas grandes (ver utils/sheetGzCache.js) ──
+const _gzCache = createGzCache()
+const _gzInFlight = new Map()
+
+/** Descarga la hoja de Google, la comprime y la deja en memoria. Una sola descarga a la vez por hoja. */
+function refreshGzSheet(cacheKey, url) {
+  const pending = _gzInFlight.get(cacheKey)
+  if (pending) return pending
+  const run = (async () => {
+    const res = await fetch(url, { headers: { Accept: 'text/csv,text/plain' }, signal: AbortSignal.timeout(CSV_FETCH_TIMEOUT_MS) })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const text = await res.text()
+    const rowCount = (text.match(/\n/g) || []).length
+    const gz = await compressText(text)
+    _gzCache.set(cacheKey, { gz, rowCount })
+    return { text, gz, rowCount }
+  })()
+  _gzInFlight.set(cacheKey, run)
+  run.finally(() => _gzInFlight.delete(cacheKey)).catch(() => {})
+  return run
+}
+
+/** Responde con la copia comprimida tal cual (sin volver a comprimir) o descomprime si el cliente no acepta gzip. */
+async function sendGzSheet(req, res, { gz, rowCount }, cacheStatus, limitNum) {
+  res.set('X-Sheet-Cache', cacheStatus).set('X-Sheet-Total-Rows', String(rowCount || 0)).set('Content-Type', 'text/plain; charset=utf-8')
+  if (limitNum > 0) {
+    const text = await decompressToText(gz)
+    return res.send(getLastNRows(text, limitNum))
+  }
+  if (req.acceptsEncodings('gzip')) {
+    return res.set('Content-Encoding', 'gzip').set('Vary', 'Accept-Encoding').set('Content-Length', String(gz.length)).end(gz)
+  }
+  return res.send(await decompressToText(gz))
 }
 
 function getTimezone(req) {
@@ -664,6 +701,14 @@ router.get('/proxy/sheet',
       const cached = _csvCache.get(cacheKey)
       const now = Date.now()
 
+      // Hojas grandes (la de salidas): copia comprimida en memoria. Fresca se sirve al instante;
+      // algo vieja se sirve y se renueva por detras; vencida se descarga de nuevo.
+      const gzEntry = _gzCache.get(cacheKey)
+      if (gzEntry && gzEntry.state !== 'expired') {
+        if (gzEntry.state === 'stale') refreshGzSheet(cacheKey, normalizedUrl).catch(() => {})
+        return await sendGzSheet(req, res, gzEntry, gzEntry.state === 'fresh' ? 'gz-hit' : 'gz-stale', limitNum)
+      }
+
       const send = (text, cacheStatus, rowCount) => {
         const payload = limitNum > 0 ? getLastNRows(text, limitNum) : text
         res.set('Content-Type', 'text/plain; charset=utf-8')
@@ -715,8 +760,18 @@ router.get('/proxy/sheet',
       try {
         const text = await fetchAndCacheSheet(req.tenantId, normalizedUrl, dbWriter)
         const entry = _csvCache.get(cacheKey)
+        if (!entry && getTextBytes(text) > CSV_MAX_ENTRY_BYTES) {
+          // Demasiado grande para el cache de texto: queda comprimida en memoria para los siguientes.
+          const gz = await compressText(text)
+          const rowCount = (text.match(/\n/g) || []).length
+          _gzCache.set(cacheKey, { gz, rowCount })
+          return await sendGzSheet(req, res, { gz, rowCount }, 'gz-miss', limitNum)
+        }
         return send(text, 'miss', entry?.rowCount || 0)
       } catch (fetchErr) {
+        // Google fallo: la ultima copia comprimida (aunque vieja) sirve mas que un error.
+        const lastGz = _gzCache.get(cacheKey)
+        if (lastGz) return await sendGzSheet(req, res, lastGz, 'gz-stale-error', limitNum)
         // Google Sheets is down/slow/timing out and there's no fresh cache —
         // fall back to the last known-good snapshot in Postgres even if it's
         // expired, instead of a hard 502. Stale inventory/outbound data is far

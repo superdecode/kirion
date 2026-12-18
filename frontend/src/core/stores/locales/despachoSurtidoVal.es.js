@@ -24,4 +24,6 @@ export default {
   'desp.surtidoVal.reason.already_validated': 'Ya validada',
   'desp.surtidoVal.reason.duplicate': 'Duplicada',
   'desp.surtidoVal.reason.unexpected': 'Inesperada',
+  'desp.validar.folioLoadError': 'No se pudo cargar el folio. Revisa tu conexión e inténtalo de nuevo.',
+  'desp.validar.folioRetry': 'Reintentar',
 }

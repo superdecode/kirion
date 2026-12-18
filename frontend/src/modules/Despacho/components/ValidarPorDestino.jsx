@@ -308,14 +308,15 @@ export default function ValidarPorDestino({ folioId }) {
   const lookupRef = useRef(null)
   const pendingOrderNoRef = useRef(null)
 
-  const { data: folioData, isLoading: loadingFolio } = useQuery({
+  const { data: folioData, isLoading: loadingFolio, isError: folioFailed, refetch: refetchFolio } = useQuery({
     queryKey: ['despacho-folio', folioId],
     queryFn: ({ queryKey }) => keepOnScreenWhenOffline(qc, queryKey, () => useOfflineStore.getState().status === 'offline', () => getFolio(folioId)),
     enabled: !!folioId,
     staleTime: 30_000,
-    // Offline the service answers from the snapshot; only server errors retry
+    // Offline the service answers from the snapshot. Server errors retry up to 3 times; a request that
+    // timed out or never got an answer (server busy right after a big download) retries twice.
     networkMode: 'always',
-    retry: (count, err) => !!err?.response && count < 3,
+    retry: (count, err) => (err?.response ? err.response.status >= 500 && count < 3 : count < 2),
   })
 
   // A background poll landing while a scan is being submitted can overwrite the
@@ -1366,6 +1367,17 @@ export default function ValidarPorDestino({ folioId }) {
 
   if (isOffline && !folioData) {
     return <OfflineBlockedModal isBlocked message="Los datos del folio no han sido cargados. Restablece la conexión para continuar." />
+  }
+
+  // Without this the screen rendered an empty folio (looked blank) when the folio request failed.
+  if (folioFailed && !folioData) {
+    return (
+      <div role="alert" className="flex h-full flex-col items-center justify-center gap-4 px-6 text-center">
+        <AlertCircle className="h-10 w-10 text-danger-500" />
+        <p className="max-w-sm text-sm text-warm-700">{t('desp.validar.folioLoadError')}</p>
+        <button type="button" className="btn-primary" onClick={() => refetchFolio()}>{t('desp.validar.folioRetry')}</button>
+      </div>
+    )
   }
 
   if (folioCerradoNum) {

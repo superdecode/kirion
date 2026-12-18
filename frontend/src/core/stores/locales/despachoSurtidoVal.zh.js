@@ -24,4 +24,6 @@ export default {
   'desp.surtidoVal.reason.already_validated': '已验证',
   'desp.surtidoVal.reason.duplicate': '重复',
   'desp.surtidoVal.reason.unexpected': '非预期',
+  'desp.validar.folioLoadError': '无法加载出库单，请检查网络后重试。',
+  'desp.validar.folioRetry': '重试',
 }
