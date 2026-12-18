@@ -5,7 +5,7 @@ import Modal from '../../../core/components/common/Modal'
 import LoadingSpinner from '../../../core/components/common/LoadingSpinner'
 import StatusPill from '../../../core/components/common/StatusPill'
 import { useI18nStore } from '../../../core/stores/i18nStore'
-import { fmtDateTime } from '../../../core/utils/dateFormat'
+import { fmtDate, fmtTimeShort } from '../../../core/utils/dateFormat'
 import { displayCode, hasKey, keySet } from '../utils/boxCodes'
 import { getOutboundDetail } from '../../WmsHub/services/googleSheetsService'
 import { getSurtidoValidacion } from '../services/despachoService'
@@ -41,12 +41,12 @@ function InfoBlock({ icon: Icon, label, value, tone = 'warm' }) {
     accent: 'border-accent-100/80 bg-accent-50/55 text-accent-600',
   }[tone]
   return (
-    <div className={`rounded-2xl border px-3 py-2.5 ${toneCls}`}>
-      <div className="flex items-center gap-3">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white shadow-sm"><Icon className="h-4 w-4" /></div>
+    <div className={`rounded-xl border px-2.5 py-2 ${toneCls}`}>
+      <div className="flex items-center gap-2.5">
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white shadow-sm"><Icon className="h-4 w-4" /></div>
         <div className="min-w-0 flex-1">
           <p className="text-[10px] font-semibold uppercase tracking-[0.18em] opacity-70">{label}</p>
-          <p className="mt-0.5 truncate text-sm font-bold text-warm-800" title={String(value ?? '')}>{value ?? '—'}</p>
+          <div className="mt-0.5 truncate text-sm font-bold text-warm-800">{value ?? '—'}</div>
         </div>
       </div>
     </div>
@@ -54,7 +54,16 @@ function InfoBlock({ icon: Icon, label, value, tone = 'warm' }) {
 }
 
 const matches = (q, ...values) => !q || values.some((v) => String(v ?? '').toLowerCase().includes(q))
-const when = (v) => (v ? fmtDateTime(v) : '—')
+/** Fecha en una linea y hora en la siguiente. */
+function DateStack({ value, large = false }) {
+  if (!value) return <span className="text-warm-300">—</span>
+  return (
+    <span className="block leading-tight">
+      <span className={`block font-semibold text-warm-800 ${large ? 'text-sm' : ''}`}>{fmtDate(value)}</span>
+      <span className={`block text-warm-400 ${large ? 'text-xs' : 'text-[11px]'}`}>{fmtTimeShort(value)}</span>
+    </span>
+  )
+}
 
 const TH = 'table-header !px-3 !py-2 !text-[11px]'
 const TD = 'table-cell !px-3 !py-1.5'
@@ -108,8 +117,8 @@ export default function SurtidoValidacionModal({ obc, despachoCodes = [], onClos
       ) : (
         <div className="space-y-3 text-sm">
           <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-            <InfoBlock icon={CalendarClock} label={t('desp.surtidoVal.firstValidation')} value={when(first)} tone="primary" />
-            <InfoBlock icon={Clock} label={t('desp.surtidoVal.lastValidation')} value={when(last)} tone="primary" />
+            <InfoBlock icon={CalendarClock} label={t('desp.surtidoVal.firstValidation')} value={<DateStack value={first} large />} tone="primary" />
+            <InfoBlock icon={Clock} label={t('desp.surtidoVal.lastValidation')} value={<DateStack value={last} large />} tone="primary" />
             <InfoBlock icon={Boxes} label={t('desp.surtidoVal.systemBoxes')} value={system.isLoading ? '…' : boxes.length} />
             <InfoBlock icon={CheckCircle2} label={t('desp.surtidoVal.validated')} value={validatedTotal} tone="success" />
           </div>
@@ -157,7 +166,7 @@ export default function SurtidoValidacionModal({ obc, despachoCodes = [], onClos
                   {shownValidations.length === 0 && <tr><td colSpan={5} className="py-8 text-center text-warm-300">{t('desp.surtidoVal.empty')}</td></tr>}
                   {shownValidations.map((r) => (
                     <tr key={r.id} className="table-row">
-                      <td className={`${TD} whitespace-nowrap tabular-nums text-warm-600`}>{when(r.at)}</td>
+                      <td className={`${TD} whitespace-nowrap tabular-nums`}><DateStack value={r.at} /></td>
                       <td className={TD}><span className="flex items-center gap-1.5 text-warm-700"><User size={10} className="shrink-0 text-warm-300" />{r.operator || '—'}</span></td>
                       <td className={TD}>{r.location ? <span className="flex items-center gap-1.5 font-semibold text-warm-700"><MapPin size={10} className="shrink-0 text-warm-300" />{r.location}</span> : <span className="text-warm-300">—</span>}</td>
                       <td className={`${TD} font-mono font-semibold text-warm-800`} title={r.code}>{displayCode(r.code)}</td>
@@ -203,7 +212,7 @@ export default function SurtidoValidacionModal({ obc, despachoCodes = [], onClos
                   {shownRejections.length === 0 && <tr><td colSpan={5} className="py-8 text-center text-warm-300">{t('desp.surtidoVal.emptyRejections')}</td></tr>}
                   {shownRejections.map((r) => (
                     <tr key={r.id} className="table-row">
-                      <td className={`${TD} whitespace-nowrap tabular-nums text-warm-600`}>{when(r.at)}</td>
+                      <td className={`${TD} whitespace-nowrap tabular-nums`}><DateStack value={r.at} /></td>
                       <td className={`${TD} text-warm-700`}>{r.operator || '—'}</td>
                       <td className={TD}><StatusPill className={REASON_CLS[r.reason] ?? REASON_CLS.duplicate}>{t(`desp.surtidoVal.reason.${r.reason}`)}</StatusPill></td>
                       <td className={`${TD} font-mono font-semibold text-warm-800`} title={r.code}>{displayCode(r.code)}</td>
