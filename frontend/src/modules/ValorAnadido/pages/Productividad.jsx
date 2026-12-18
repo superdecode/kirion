@@ -91,9 +91,9 @@ export default function Productividad() {
       const XLSX = await import('xlsx')
       const book = XLSX.utils.book_new()
       const add = (aoa, name) => XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(aoa), name)
-      add(summaryExportRows(summary, t), 'Resumen por día')
-      if (isCustom) add(peopleExportRows(people, t), 'Personas')
-      else if (body) add(isWeek ? weekExportRows({ ...body, people }, metric, t) : dayExportRows({ ...body, people }, t), 'Personas')
+      add(summaryExportRows(summary, t), t('va.summary.title'))
+      if (isCustom) add(peopleExportRows(people, t), t('va.prod.ranking'))
+      else if (body) add(isWeek ? weekExportRows({ ...body, people }, metric, t) : dayExportRows({ ...body, people }, t), t('va.prod.ranking'))
       XLSX.writeFile(book, `productividad-valor-anadido-${span.from}_${span.to}.xlsx`)
     } catch { toast.error(t('toast.error')) }
   }

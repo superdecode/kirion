@@ -11,7 +11,7 @@ import { getToday, subtractDays, addDays } from '../../../core/utils/dateFormat'
 import { useValorAnadidoData } from '../hooks/useValorAnadidoData'
 import { visibleRows, emptyFilters } from '../utils/filters'
 import { workloadByOperator } from '../utils/etiquetado'
-import { buildExportRows, EXPORT_HEADERS } from '../utils/exportRows'
+import { buildExportRows, exportHeaders } from '../utils/exportRows'
 import { exportOrders } from '../services/valorAnadidoService'
 import { trackingDaysFor } from '../../Surtido/utils/trackingWindow'
 import AssignPanel from '../components/AssignPanel'
@@ -78,9 +78,9 @@ export default function Ordenes() {
     try {
       const server = await exportOrders(trackingDaysFor(filters.dateFrom))
       const XLSX = await import('xlsx')
-      const sheet = XLSX.utils.aoa_to_sheet([EXPORT_HEADERS, ...buildExportRows(onlySelected ? filtered.filter((r) => selected.has(r.obc)) : filtered, server.data, t)])
+      const sheet = XLSX.utils.aoa_to_sheet([exportHeaders(t), ...buildExportRows(onlySelected ? filtered.filter((r) => selected.has(r.obc)) : filtered, server.data, t)])
       const book = XLSX.utils.book_new()
-      XLSX.utils.book_append_sheet(book, sheet, 'Valor Añadido')
+      XLSX.utils.book_append_sheet(book, sheet, t('va.title'))
       XLSX.writeFile(book, `valor-anadido-${getToday()}.xlsx`)
     } catch (err) {
       toast.error(err?.response?.status === 403 ? t('va.noPermission') : t('toast.error'))

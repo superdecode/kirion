@@ -1,11 +1,11 @@
 import { fmtDateTime } from '../../../core/utils/dateFormat'
 
-export const EXPORT_HEADERS = [
-  'Orden', 'Destino', 'Requiere etiquetado', 'Estado surtido', 'Estado etiquetado', 'Operador / equipo',
-  'Fecha asignación', 'Fecha término', 'Asignó (usuario)', 'Registró término (usuario)', 'Estado despacho', 'Cajas', 'Etiquetas cajas', 'SKU', 'Etiquetas SKU',
+/** Encabezados del Excel de ordenes, en el idioma activo. */
+export const exportHeaders = (t) => [
+  t('va.col.order'), t('va.col.destino'), t('va.xl.requiere'), t('va.xl.surtido'), t('va.xl.etiquetado'), t('va.xl.operator'),
+  t('va.xl.assignedAt'), t('va.xl.completedAt'), t('va.xl.assignedBy'), t('va.xl.completedBy'), t('va.xl.despacho'),
+  t('va.col.boxes'), t('va.xl.boxLabels'), 'SKU', t('va.xl.skuLabels'),
 ]
-
-const yesNo = (v) => (v ? 'Sí' : 'No')
 
 /** Filas para Excel. `serverRows` (del endpoint de exportacion) aporta el usuario que registro. */
 export function buildExportRows(rows, serverRows, t) {
@@ -13,7 +13,7 @@ export function buildExportRows(rows, serverRows, t) {
   return rows.map((r) => {
     const s = byObc[r.obc] ?? {}
     return [
-      r.obc, r.record.receiverName || '', yesNo(r.requiere), t(`surtido.ordenes.status.${r.surtidoStatus}`),
+      r.obc, r.record.receiverName || '', t(r.requiere ? 'va.xl.yes' : 'va.xl.no'), t(`surtido.ordenes.status.${r.surtidoStatus}`),
       r.anomaly ? `${t('va.state.anomaly')}: ${r.anomaly.nota}` : t(`va.state.${r.vaState}`),
       r.members.length ? `${r.operatorLabel}${r.teamNombre ? ` (${r.teamNombre})` : ''}` : (r.hasRecord ? '' : t('va.noRecord')),
       r.assignedAt ? fmtDateTime(r.assignedAt) : '', r.completedAt ? fmtDateTime(r.completedAt) : '',
