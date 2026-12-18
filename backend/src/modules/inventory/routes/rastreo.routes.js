@@ -325,9 +325,11 @@ const compactExpr = (col) => `REGEXP_REPLACE(UPPER(COALESCE(${col}, '')), '[^A-Z
  * lookup that yields scan ids. Every exact variant compacts to $compactParam, so the
  * UPPER(...) = ANY(exact) arms of the flexible form are implied.
  */
-function buildDispatchScansExactWhere({ compactParam }) {
+export function buildDispatchScansExactWhere({ compactParam, partialParam }) {
   const c = `$${compactParam}`
-  return `dos.id IN (
+  // The partial-match param is unused in exact mode but the statement still binds it; the cast
+  // lets Postgres infer its type (otherwise: "could not determine data type of parameter").
+  return `$${partialParam}::text[] IS NOT NULL AND dos.id IN (
     SELECT s1.id FROM dispatch_order_scans s1
      WHERE s1.tenant_id = $1 AND ${compactExpr('s1.codigo_caja')} = ${c}
     UNION
@@ -342,9 +344,9 @@ function buildDispatchScansExactWhere({ compactParam }) {
 }
 
 /** Exact-mode WHERE for pick_box_status: both arms are on the same table, so BitmapOr over migration 132 indexes. */
-function buildPickBoxStatusExactWhere({ compactParam }) {
+export function buildPickBoxStatusExactWhere({ compactParam, partialParam }) {
   const c = `$${compactParam}`
-  return `(${compactExpr('pbs.box_code')} = ${c} OR ${compactExpr('pbs.outbound_order_no')} = ${c})`
+  return `$${partialParam}::text[] IS NOT NULL AND (${compactExpr('pbs.box_code')} = ${c} OR ${compactExpr('pbs.outbound_order_no')} = ${c})`
 }
 
 /**
