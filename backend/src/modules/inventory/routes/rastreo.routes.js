@@ -320,6 +320,34 @@ function buildExactOnlyWhere(columns, { exactParam, compactParam }) {
 const compactExpr = (col) => `REGEXP_REPLACE(UPPER(COALESCE(${col}, '')), '[^A-Z0-9]', '', 'g')`
 
 /**
+ * Exact-mode WHERE for dispatch_order_scans (migration 132). The code, folio and order arms live on
+ * different tables, and Postgres can't BitmapOr across a join, so each arm is its own indexed
+ * lookup that yields scan ids. Every exact variant compacts to $compactParam, so the
+ * UPPER(...) = ANY(exact) arms of the flexible form are implied.
+ */
+function buildDispatchScansExactWhere({ compactParam }) {
+  const c = `$${compactParam}`
+  return `dos.id IN (
+    SELECT s1.id FROM dispatch_order_scans s1
+     WHERE s1.tenant_id = $1 AND ${compactExpr('s1.codigo_caja')} = ${c}
+    UNION
+    SELECT s2.id FROM dispatch_folio_orders f2
+      JOIN dispatch_order_scans s2 ON s2.folio_order_id = f2.id AND s2.tenant_id = f2.tenant_id
+     WHERE f2.tenant_id = $1 AND ${compactExpr('f2.outbound_order_no')} = ${c}
+    UNION
+    SELECT s3.id FROM dispatch_folios d3
+      JOIN dispatch_order_scans s3 ON s3.folio_id = d3.id AND s3.tenant_id = d3.tenant_id
+     WHERE d3.tenant_id = $1 AND ${compactExpr('d3.folio_numero')} = ${c}
+  )`
+}
+
+/** Exact-mode WHERE for pick_box_status: both arms are on the same table, so BitmapOr over migration 132 indexes. */
+function buildPickBoxStatusExactWhere({ compactParam }) {
+  const c = `$${compactParam}`
+  return `(${compactExpr('pbs.box_code')} = ${c} OR ${compactExpr('pbs.outbound_order_no')} = ${c})`
+}
+
+/**
  * Exact-mode WHERE for pick_events, written so every OR arm hits an index
  * (migration 117) on pick_events itself: Postgres can't BitmapOr across a join,
  * so the outbound_order_no arm becomes a session_id lookup. The UPPER(...) =
@@ -772,7 +800,7 @@ router.get('/buscar',
            ) latest_ps ON true
            LEFT JOIN dev_ubicaciones ub ON ub.id = latest_ps.ubicacion_id AND ub.tenant_id = pbs.tenant_id
            WHERE pbs.tenant_id = $1
-             AND (
+             AND ${mode === 'exact' ? buildPickBoxStatusExactWhere(matchParams) : `(
               UPPER(COALESCE(pbs.box_code, '')) = ANY($2::text[])
               OR REGEXP_REPLACE(UPPER(COALESCE(pbs.box_code, '')), '[^A-Z0-9]', '', 'g') = $3
                OR ($6::boolean AND COALESCE($4::text, '') <> '' AND REGEXP_REPLACE(UPPER(COALESCE(pbs.box_code, '')), '[^A-Z0-9]', '', 'g') LIKE $4::text || '%')
@@ -780,7 +808,7 @@ router.get('/buscar',
                OR UPPER(COALESCE(pbs.outbound_order_no, '')) = ANY($2::text[])
                OR REGEXP_REPLACE(UPPER(COALESCE(pbs.outbound_order_no, '')), '[^A-Z0-9]', '', 'g') = $3
                OR ($6::boolean AND pbs.outbound_order_no ILIKE ANY($5::text[]))
-             )
+             )`}
            ORDER BY
              CASE
                WHEN UPPER(COALESCE(pbs.box_code, '')) = ANY($2::text[])
@@ -1036,7 +1064,7 @@ router.get('/buscar',
            JOIN dispatch_folios df ON df.id = dos.folio_id
            LEFT JOIN dispatch_folio_orders dfo ON dfo.id = dos.folio_order_id
            WHERE dos.tenant_id = $1
-             AND (
+             AND ${mode === 'exact' ? buildDispatchScansExactWhere(matchParams) : `(
                UPPER(COALESCE(dos.codigo_caja, '')) = ANY($2::text[])
                OR REGEXP_REPLACE(UPPER(COALESCE(dos.codigo_caja, '')), '[^A-Z0-9]', '', 'g') = $3
                OR ($6::boolean AND dos.codigo_caja ILIKE ANY($5::text[]))
@@ -1052,7 +1080,7 @@ router.get('/buscar',
                  )
                )
                OR ($6::boolean AND dfo.outbound_order_no ILIKE ANY($5::text[]))
-            )
+            )`}
            ORDER BY
              CASE
                WHEN UPPER(COALESCE(dos.codigo_caja, '')) = ANY($2::text[])
