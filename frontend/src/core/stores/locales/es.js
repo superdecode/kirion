@@ -1,8 +1,10 @@
 // Auto-split from i18nStore.js — Spanish dictionary (default + fallback, eager).
 import valorAnadido from './valorAnadido.es.js'
+import despachoSurtidoVal from './despachoSurtidoVal.es.js'
 
 export default {
     ...valorAnadido,
+    ...despachoSurtidoVal,
     // General
     'app.name': 'Kirion',
     'outboundGate.title': 'Preparando los datos de la hoja de salidas',

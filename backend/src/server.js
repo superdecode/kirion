@@ -58,6 +58,7 @@ import anormConfigRoutes from './modules/anormalidades/routes/config.routes.js'
 
 // Despacho module
 import despachoFoliosRoutes from './modules/despacho/routes/folios.routes.js'
+import despachoSurtidoValidacionRoutes from './modules/despacho/routes/surtidoValidacion.routes.js'
 import despachoCatalogsRoutes from './modules/despacho/routes/catalogs.routes.js'
 import despachoDashboardRoutes from './modules/despacho/routes/dashboard.routes.js'
 import despachoImportRoutes from './modules/despacho/routes/despachoImport.routes.js'
@@ -286,6 +287,7 @@ app.use('/api/anormalidades', tenantContext, tenantDB, moduleGuard('anormalidade
 // Despacho module
 app.use('/api/despacho/catalogs', tenantContext, tenantDB, moduleGuard('despacho'), despachoCatalogsRoutes)
 // Importacion antes de las rutas con /:id de folios, para que no la capturen.
+app.use('/api/despacho/surtido-validacion', tenantContext, tenantDB, moduleGuard('despacho'), despachoSurtidoValidacionRoutes)
 app.use('/api/despacho/folios/import', tenantContext, tenantDB, moduleGuard('despacho'), despachoImportRoutes)
 app.use('/api/despacho/folios', tenantContext, tenantDB, moduleGuard('despacho'), despachoFoliosRoutes)
 app.use('/api/despacho/dashboard', tenantContext, tenantDB, moduleGuard('despacho'), despachoDashboardRoutes)

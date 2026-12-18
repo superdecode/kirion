@@ -18,6 +18,10 @@ export const findAllOrdersByBarcode = (barcode) => findAllOrdersByBarcodeFromShe
 export const getOrdenesDispatch = () =>
   api.get('/despacho/folios/ordenes-dispatch').then(r => r.data)
 
+/** Registros de validacion de Surtido de una orden (escaneos validos y rechazos), consultados desde Despacho. */
+export const getSurtidoValidacion = (obc) =>
+  api.get(`/despacho/surtido-validacion/${encodeURIComponent(obc)}`).then(r => r.data)
+
 export const cancelDispatchOrder = (body) =>
   api.post('/despacho/folios/ordenes/cancelar', body).then(r => r.data)
 

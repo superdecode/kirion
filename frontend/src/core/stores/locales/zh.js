@@ -1,8 +1,10 @@
 // Auto-split from i18nStore.js — Chinese dictionary, lazy-loaded.
 import valorAnadido from './valorAnadido.zh.js'
+import despachoSurtidoVal from './despachoSurtidoVal.zh.js'
 
 export default {
     ...valorAnadido,
+    ...despachoSurtidoVal,
     // General / 通用
     'app.name': 'Kirion',
     'app.subtitle': '辅助系统',
