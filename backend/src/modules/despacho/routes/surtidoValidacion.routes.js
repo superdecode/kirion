@@ -21,14 +21,18 @@ async function loadRastreo(req, obc) {
     const orden = ordenRes.rows[0]
     if (!orden) return null
     const cajasRes = await req.tQuery(
-      `SELECT estado_caja, COUNT(*)::int AS total
+      `SELECT box_code, estado_caja
          FROM rastreo_cajas WHERE tenant_id = $1 AND rastreo_orden_id = $2
-        GROUP BY estado_caja`,
+        LIMIT 5000`,
       [req.tenantId, orden.id])
-    const cajas = Object.fromEntries(cajasRes.rows.map((r) => [r.estado_caja, r.total]))
+    const cajas = {}
+    for (const r of cajasRes.rows) cajas[r.estado_caja] = (cajas[r.estado_caja] || 0) + 1
     return {
       folio: orden.folio, estado: orden.estado, created_at: orden.created_at, updated_at: orden.updated_at,
-      cajas: { total: Object.values(cajas).reduce((a, b) => a + b, 0), by_estado: cajas },
+      cajas: {
+        total: cajasRes.rows.length, by_estado: cajas,
+        items: cajasRes.rows.map((r) => ({ code: r.box_code, estado: r.estado_caja })),
+      },
     }
   } catch (err) {
     console.error('despacho/surtido-validacion rastreo error:', err.message)

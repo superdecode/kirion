@@ -49,4 +49,9 @@ export default {
   'desp.surtidoVal.rastreoCaja.localizada': '已找到',
   'desp.surtidoVal.rastreoCaja.no_encontrada': '未找到',
   'desp.surtidoVal.rastreoCaja.cancelada': '已取消',
+  'desp.surtidoVal.rastreoCaja.abierta': '未结',
+  'desp.surtidoVal.rastreoCaja.en_proceso': '处理中',
+  'desp.surtidoVal.rastreoCaja.parcial': '部分',
+  'desp.surtidoVal.rastreoCaja.resuelta': '已解决',
+  'desp.surtidoVal.rastreoCaja.cerrada': '已关闭',
 }

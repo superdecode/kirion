@@ -6,7 +6,7 @@ import LoadingSpinner from '../../../core/components/common/LoadingSpinner'
 import StatusPill from '../../../core/components/common/StatusPill'
 import { useI18nStore } from '../../../core/stores/i18nStore'
 import { fmtDate, fmtTimeShort } from '../../../core/utils/dateFormat'
-import { displayCode, hasKey, keySet } from '../utils/boxCodes'
+import { codeKeys, displayCode, hasKey, keySet } from '../utils/boxCodes'
 import { getOutboundDetail } from '../../WmsHub/services/googleSheetsService'
 import { getSurtidoValidacion } from '../services/despachoService'
 
@@ -45,7 +45,7 @@ function InfoBlock({ icon: Icon, label, value, tone = 'warm' }) {
       <div className="flex items-center gap-2.5">
         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white shadow-sm"><Icon className="h-4 w-4" /></div>
         <div className="min-w-0 flex-1">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.18em] opacity-70">{label}</p>
+          <p className="line-clamp-2 text-[10px] font-semibold uppercase leading-tight tracking-[0.06em] opacity-70">{label}</p>
           <div className="mt-0.5 truncate text-sm font-bold text-warm-800">{value ?? '—'}</div>
         </div>
       </div>
@@ -88,10 +88,18 @@ export default function SurtidoValidacionModal({ obc, despachoCodes = [], onClos
 
   const surtidoKeys = useMemo(() => keySet(validations.map((r) => r.code)), [validations])
   const despachoKeys = useMemo(() => keySet(despachoCodes), [despachoCodes])
+  const rastreoKeys = useMemo(() => {
+    const map = new Map()
+    for (const item of rastreo?.cajas?.items ?? []) for (const key of codeKeys(item.code)) map.set(key, item.estado)
+    return map
+  }, [rastreo])
   const boxes = useMemo(() => packages.map((p, i) => {
     const code = p.customizeCode || p.boxCode || p.code || ''
-    return { id: `${i}-${code}`, n: i + 1, code, type: p.boxType || p.type || '', surtido: hasKey(surtidoKeys, code), despacho: hasKey(despachoKeys, code) }
-  }), [packages, surtidoKeys, despachoKeys])
+    const surtido = hasKey(surtidoKeys, code)
+    // Si Surtido no la tiene validada pero la orden esta en Rastreo, se muestra el estatus de Rastreo.
+    const rastreoEstado = surtido || !rastreo ? null : (codeKeys(code).map((k) => rastreoKeys.get(k)).find(Boolean) ?? rastreo.estado)
+    return { id: `${i}-${code}`, n: i + 1, code, type: p.boxType || p.type || '', surtido, rastreoEstado, despacho: hasKey(despachoKeys, code) }
+  }), [packages, surtidoKeys, despachoKeys, rastreo, rastreoKeys])
 
   const q = query.trim().toLowerCase()
   const shownValidations = useMemo(() => validations.filter((r) => matches(q, displayCode(r.code), r.operator, r.location, r.tarima)), [validations, q])
@@ -205,7 +213,11 @@ export default function SurtidoValidacionModal({ obc, despachoCodes = [], onClos
                       <td className={`${TD} tabular-nums text-warm-400`}>{b.n}</td>
                       <td className={`${TD} font-mono font-semibold text-warm-800`}>{b.code || '—'}</td>
                       <td className={`${TD} text-warm-500`}>{b.type || '—'}</td>
-                      <td className={TD}><StatusPill className={b.surtido ? OK_CLS : PENDING_CLS}>{t(b.surtido ? 'desp.surtidoVal.status.validated' : 'desp.surtidoVal.status.pending')}</StatusPill></td>
+                      <td className={TD}>
+                        {b.surtido ? <StatusPill className={OK_CLS}>{t('desp.surtidoVal.status.validated')}</StatusPill>
+                          : b.rastreoEstado ? <StatusPill className="bg-accent-100 text-accent-700">{t('desp.surtidoVal.rastreo')}: {t(`desp.surtidoVal.rastreoCaja.${b.rastreoEstado}`)}</StatusPill>
+                          : <StatusPill className={PENDING_CLS}>{t('desp.surtidoVal.status.pending')}</StatusPill>}
+                      </td>
                       <td className={TD}><StatusPill className={b.despacho ? OK_CLS : 'bg-warning-100 text-warning-700'}>{t(b.despacho ? 'desp.surtidoVal.status.registered' : 'desp.surtidoVal.status.pending')}</StatusPill></td>
                     </tr>
                   ))}
