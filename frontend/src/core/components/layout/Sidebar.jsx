@@ -28,6 +28,7 @@ import {
   LayoutGrid,
   Download,
   ScanLine,
+  Tags,
   X,
 } from 'lucide-react'
 import { useI18nStore } from '../../stores/i18nStore'
@@ -40,6 +41,7 @@ const GROUP_STYLES = {
   recepcion:    { iconBg: 'bg-sky-500/25',     iconColor: 'text-sky-400',     activeBg: 'bg-sky-600/20',     activeBorder: 'border-sky-500/40'     },
   inventario:   { iconBg: 'bg-teal-500/25',    iconColor: 'text-teal-400',    activeBg: 'bg-teal-600/20',    activeBorder: 'border-teal-500/40'    },
   surtido:      { iconBg: 'bg-violet-500/25',  iconColor: 'text-violet-400',  activeBg: 'bg-violet-600/20',  activeBorder: 'border-violet-500/40'  },
+  valor_anadido:{ iconBg: 'bg-fuchsia-500/25', iconColor: 'text-fuchsia-400', activeBg: 'bg-fuchsia-600/20', activeBorder: 'border-fuchsia-500/40' },
   despacho:     { iconBg: 'bg-emerald-500/25', iconColor: 'text-emerald-400', activeBg: 'bg-emerald-600/20', activeBorder: 'border-emerald-500/40' },
   anormalidades:{ iconBg: 'bg-rose-500/25',    iconColor: 'text-rose-400',    activeBg: 'bg-rose-600/20',    activeBorder: 'border-rose-500/40'    },
   sistema:      { iconBg: 'bg-slate-500/25',   iconColor: 'text-slate-400',   activeBg: 'bg-slate-600/20',   activeBorder: 'border-slate-500/40'   },
@@ -95,6 +97,17 @@ const getNavItems = (t) => [
       { path: '/Surtido/validacion', tourId: 'nav-sur-validacion', label: t('nav.sur.validacion'), icon: BadgeCheck,    permission: 'surtido.validacion' },
       { path: '/surtido',            tourId: 'nav-sur-ordenes',    label: t('nav.sur.ordenes'),    icon: ClipboardList, permission: 'surtido.ordenes' },
       { path: '/Surtido/registros',  tourId: 'nav-sur-registros',  label: t('nav.sur.registros'),  icon: History,       permission: 'surtido.registros' },
+    ],
+  },
+  {
+    // Modulo propio en el menu; se habilita con el modulo de Surtido del tenant.
+    id: 'valor_anadido',
+    moduleId: 'surtido',
+    label: t('nav.va'),
+    icon: Tags,
+    items: [
+      { path: '/valor-anadido',               tourId: 'nav-va-ordenes',       label: t('nav.va.ordenes'),       icon: Tags,      permission: 'valor_anadido.ordenes', end: true },
+      { path: '/valor-anadido/productividad', tourId: 'nav-va-productividad', label: t('nav.va.productividad'), icon: BarChart3, permission: 'valor_anadido.productividad' },
     ],
   },
   {
@@ -164,7 +177,7 @@ export default function Sidebar() {
 
   const visibleGroups = useMemo(() =>
     navItems.filter(group =>
-      isModuleEnabled(group.id) &&
+      isModuleEnabled(group.moduleId ?? group.id) &&
       group.items.some(item => canView(item.permission))
     ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -211,7 +224,7 @@ export default function Sidebar() {
     const ip = item.path.toLowerCase()
     if (item.path === '/surtido') return lp === '/surtido' || lp.startsWith('/surtido/ordenes')
     if (item.path === '/dropscan') return lp === '/dropscan'
-    return lp === ip || lp.startsWith(ip + '/')
+    return lp === ip || (!item.end && lp.startsWith(ip + '/'))
   }
 
   const handleNavClick = () => {
@@ -230,7 +243,7 @@ export default function Sidebar() {
       <NavLink
         key={item.path}
         to={item.path}
-        end={item.path === '/dropscan' || item.path === '/surtido'}
+        end={Boolean(item.end) || item.path === '/dropscan' || item.path === '/surtido'}
         data-tour={item.tourId}
         onClick={handleNavClick}
         className={({ isActive }) => {
@@ -261,7 +274,7 @@ export default function Sidebar() {
   }
 
   const renderGroup = (group) => {
-    if (!isModuleEnabled(group.id)) return null
+    if (!isModuleEnabled(group.moduleId ?? group.id)) return null
     const visibleItems = group.items.filter(item => canView(item.permission))
     if (visibleItems.length === 0) return null
 

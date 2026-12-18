@@ -1,9 +1,12 @@
 import React, { useMemo, useRef, useState } from 'react'
+import { etiquetadoRowsForSearch } from '../../ValorAnadido/utils/etiquetado'
+import { useEtiquetadoStatus } from '../../ValorAnadido/hooks/useEtiquetadoStatus'
+import { stateLabel } from '../../ValorAnadido/components/EtiquetadoInfo'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useQuery } from '@tanstack/react-query'
 import {
   X, Search, Loader2, Package, CheckCircle2, XCircle,
-  ChevronDown, ChevronRight, BarChart2, ShoppingCart, AlertCircle, ClipboardList, Crosshair, Truck, Send, ScanLine,
+  ChevronDown, ChevronRight, BarChart2, ShoppingCart, AlertCircle, ClipboardList, Crosshair, Truck, Send, ScanLine, Tags,
 } from 'lucide-react'
 import CopyableCell from '../../../core/components/common/CopyableCell'
 import BarcodeScannerModal from '../../../core/components/common/BarcodeScannerModal'
@@ -796,6 +799,54 @@ function RecepcionSection({ records, open, onToggle }) {
   )
 }
 
+function EtiquetadoSection({ rows, open, onToggle }) {
+  const { t } = useI18nStore()
+  const dash = '—'
+  return (
+    <div>
+      <SectionHeader
+        icon={Tags}
+        title={t('va.rastreo.title')}
+        count={rows.length}
+        color={{ border: 'border-accent-200', bg: 'bg-accent-50/50', icon: 'bg-accent-100 text-accent-600', badge: 'bg-accent-100 text-accent-700' }}
+        open={open}
+        onToggle={onToggle}
+      />
+      <AnimatePresence>
+        {open && (
+          <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
+            <div className="mt-2 overflow-x-auto rounded-xl border border-accent-100">
+              <table className="w-full min-w-max whitespace-nowrap text-xs">
+                <thead className="border-b border-accent-100 bg-accent-50/70">
+                  <tr>
+                    {['OBC / Orden', t('va.rastreo.requires'), t('va.rastreo.state'), t('va.rastreo.operator'), t('va.rastreo.registeredBy'), t('va.rastreo.assignedAt'), t('va.rastreo.completedAt')].map(h => (
+                      <th key={h} className="px-3 py-2 text-left text-[10px] font-semibold uppercase tracking-wide text-accent-700">{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-accent-50">
+                  {rows.map(({ obc, summary: s }) => (
+                    <tr key={obc}>
+                      <td className="px-3 py-2.5"><CopyableCell text={obc} className="font-mono font-semibold text-primary-700" /></td>
+                      <td className="px-3 py-2.5">{s.requiere === null ? t('va.rastreo.unknown') : s.requiere ? t('va.rastreo.yes') : t('va.rastreo.no')}</td>
+                      <td className="px-3 py-2.5 font-semibold">{stateLabel(t, s.state)}</td>
+                      <td className="px-3 py-2.5">{s.operador ? `${s.operador}${s.members.length > 1 && s.team ? ` (${s.team})` : ''}` : dash}</td>
+                      <td className="px-3 py-2.5">{s.completedBy || s.assignedBy || dash}</td>
+                      <td className="px-3 py-2.5 text-warm-500">{s.assignedAt ? fmtDateTime(s.assignedAt) : dash}</td>
+                      <td className="px-3 py-2.5 text-warm-500">{s.completedAt ? fmtDateTime(s.completedAt) : dash}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="px-3 py-2 text-[10px] text-warm-400">{t('va.rastreo.boxNote')}</p>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  )
+}
+
 export default function RastreoSearchModal({ isOpen, onClose }) {
   const { t } = useI18nStore()
   const [query, setQuery] = useState('')
@@ -827,6 +878,18 @@ export default function RastreoSearchModal({ isOpen, onClose }) {
   const cachedOutboundRecords = useMemo(
     () => outboundListData?.data?.records || [],
     [outboundListData]
+  )
+
+  // Las ordenes halladas solo en la hoja de salidas no pasan por /rastreo/buscar:
+  // su etiquetado se consulta aparte para no mostrar "Sin registro" en una orden ya completada.
+  const sheetOrderNos = useMemo(() => (gsSurtido || []).map(r => r.outboundOrderNo), [gsSurtido])
+  const sheetStatus = useEtiquetadoStatus(sheetOrderNos, isOpen)
+  const etiquetadoRows = useMemo(
+    () => (results ? etiquetadoRowsForSearch(
+      { ...results, etiquetado: [...(results.etiquetado ?? []), ...Object.values(sheetStatus)] },
+      cachedOutboundRecords, sheetOrderNos,
+    ) : []),
+    [results, cachedOutboundRecords, sheetOrderNos, sheetStatus]
   )
 
   function toggleSection(key) {
@@ -1184,6 +1247,9 @@ export default function RastreoSearchModal({ isOpen, onClose }) {
                     open={openSections.validacion}
                     onToggle={() => toggleSection('validacion')}
                   />
+                )}
+                {etiquetadoRows.length > 0 && (
+                  <EtiquetadoSection rows={etiquetadoRows} open={openSections.etiquetado !== false} onToggle={() => toggleSection('etiquetado')} />
                 )}
                 {results.recepcion?.length > 0 && (
                   <RecepcionSection

@@ -70,6 +70,19 @@ const MODULE_GROUPS = [
     ]
   },
   {
+    group: 'Valor Añadido',
+    groupKey: 'perm.group.va',
+    modules: [
+      { key: 'valor_anadido.ordenes',      label: 'Ver',          labelKey: 'perm.sub.va.ordenes' },
+      { key: 'valor_anadido.asignar',      label: 'Asignar',      labelKey: 'perm.sub.va.asignar' },
+      { key: 'valor_anadido.completar',    label: 'Completar',    labelKey: 'perm.sub.va.completar' },
+      { key: 'valor_anadido.reabrir',      label: 'Reabrir',      labelKey: 'perm.sub.va.reabrir' },
+      { key: 'valor_anadido.exportar',     label: 'Exportar',     labelKey: 'perm.sub.va.exportar' },
+      { key: 'valor_anadido.equipos',      label: 'Equipos',      labelKey: 'perm.sub.va.equipos' },
+      { key: 'valor_anadido.productividad', label: 'Productividad', labelKey: 'perm.sub.va.productividad' },
+    ]
+  },
+  {
     group: 'Despacho',
     groupKey: 'perm.group.despacho',
     modules: [
@@ -1072,6 +1085,11 @@ function RoleFormModal({ isOpen, onClose, role }) {
 
   const getPermLevel = (moduleKey) => {
     const parts = moduleKey.split('.')
+    // Valor Añadido hereda de Surtido > Órdenes hasta que el rol defina su propio nivel (igual que authStore).
+    if (parts[0] === 'valor_anadido' && permisos.valor_anadido?.[parts[1]] === undefined) {
+      const inherited = normalizeLevel(permisos.surtido?.ordenes)
+      return inherited === 'crear' ? 'ver' : inherited
+    }
     if (parts.length === 2) return normalizeLevel(permisos[parts[0]]?.[parts[1]])
     return normalizeLevel(permisos[parts[0]])
   }

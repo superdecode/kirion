@@ -1,4 +1,6 @@
 import { formatFolioSalida } from '../import/salidaDate'
+import EtiquetadoChip from '../../ValorAnadido/components/EtiquetadoChip'
+import { useEtiquetadoStatus } from '../../ValorAnadido/hooks/useEtiquetadoStatus'
 import { Fragment, useState, useMemo, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -299,6 +301,7 @@ export default function FolioDetalle() {
     () => (folio?.tipo === 'por_destino' ? Object.values(queuedByOrderNo) : Object.values(queuedByOrderId)).reduce((sum, n) => sum + n, 0),
     [folio?.tipo, queuedByOrderNo, queuedByOrderId]
   )
+  const vaStatus = useEtiquetadoStatus(useMemo(() => orders.map(o => o.outbound_order_no), [orders]))
   const ordersWithProgress = useMemo(() => orders.map(o => {
     const orderScans = folio?.tipo === 'por_destino'
       ? scans.filter(s => s.folio_order_id === o.id || s.matched_order_no === o.outbound_order_no)
@@ -786,6 +789,7 @@ export default function FolioDetalle() {
                                       {t('desp.folioDetalle.chipEtiquetado')}
                                     </span>
                                   )}
+                                  <EtiquetadoChip va={vaStatus[order.outbound_order_no]} meta={parseOrderNotasMeta(order.notas)} />
                                   {order._needsSku && (
                                     <span
                                       title={order._skuSatisfied ? t('desp.validar.destino.skuValidado') : t('desp.validar.destino.requiereSku')}

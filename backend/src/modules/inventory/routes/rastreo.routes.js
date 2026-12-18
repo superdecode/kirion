@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { getEtiquetadoSafe } from '../../wms/utils/valorAnadidoStore.js'
 import { isDatabaseUnavailableError } from '../../../config/database.js'
 import { authenticateToken, loadFullUser } from '../../../shared/middleware/auth.js'
 import { requirePermission } from '../../../shared/middleware/permissions.js'
@@ -1145,6 +1146,10 @@ router.get('/buscar',
           anormalidades: anormRes.rows,
           despacho: despRes.rows,
           despacho_ordenes: despOrdenesRes?.rows || [],
+          // Caja -> orden -> etiquetado: se resuelve con las ordenes de los resultados.
+          etiquetado: await getEtiquetadoSafe(req.tQuery, req.tenantId, [
+            ...pickRows, ...filteredPickStatusRows, ...rastreoRes.rows, ...(despOrdenesRes?.rows || []),
+          ].map((row) => row.outbound_order_no)),
           meta: {
             query: q,
             mode,
@@ -1623,6 +1628,7 @@ router.get('/:folio',
           cajas: cajasWithSurtido,
           historial: histRes.rows,
           surtido_tracking: surtidoTracking,
+          etiquetado: (await getEtiquetadoSafe(req.tQuery, req.tenantId, [orden.outbound_order_no]))[0] ?? null,
         },
       })
     } catch (err) {

@@ -1,0 +1,49 @@
+import { describe, it, expect, vi } from 'vitest'
+import { buildOrderIndex } from './etiquetado'
+import { processCompletion, countOutcomes } from './completeFlow'
+
+const needs = { logisticsTrackNo: 'NEW', thirdOrderNo: 'OLD' }
+const index = buildOrderIndex(['OBC-1', 'OBC-2', 'OBC-3', 'OBC-4'].map((n) => ({ outboundOrderNo: n, ...needs })))
+const t = (k) => k
+const describe_ = (r) => r.code
+
+// Servidor simulado: OBC-1 asignada, OBC-2 ya completada, OBC-3 sin operador, OBC-4 cancelada.
+const serverReply = {
+  'OBC-1': { ok: true, code: 'completed', operador: 'ANA' },
+  'OBC-2': { ok: false, code: 'already_completed', operador: 'LUIS' },
+  'OBC-3': { ok: false, code: 'no_assignee' },
+  'OBC-4': { ok: false, code: 'cancelled' },
+}
+const complete = vi.fn(async (orders) => ({ data: { results: orders.map((o) => ({ obc: o.obc, ...serverReply[o.obc] })) } }))
+const run = (codes, extra = {}) => processCompletion({ codes, index, vaMap: {}, assignment: null, complete, describe: describe_, t, ...extra })
+
+describe('processCompletion', () => {
+  it('a mixed list completes the valid ones and explains each of the others', async () => {
+    const { entries, needAssign } = await run(['obc-1', 'OBC-2', 'OBC-3', 'OBC-4', 'NOPE-9'])
+    const byObc = Object.fromEntries(entries.map((e) => [e.obc, e]))
+    expect(byObc['OBC-1']).toMatchObject({ ok: true, operador: 'ANA' })
+    expect(byObc['OBC-2'].code).toBe('already_completed')
+    expect(byObc['OBC-3'].code).toBe('no_assignee')
+    expect(byObc['OBC-4'].code).toBe('cancelled')
+    expect(byObc['NOPE-9']).toMatchObject({ ok: false, code: 'not_found_sheet' })
+    expect(countOutcomes(entries)).toEqual({ ok: 1, bad: 4 })
+    expect(needAssign.map((o) => o.obc)).toEqual(['OBC-3'])
+  })
+
+  it('does not send nonexistent codes to the server and keeps going when the server fails', async () => {
+    complete.mockClear()
+    const none = await run(['NOPE-1'])
+    expect(complete).not.toHaveBeenCalled()
+    expect(none.entries[0].code).toBe('not_found_sheet')
+    const failing = await run(['OBC-1', 'NOPE-2'], { complete: async () => { throw new Error('red') } })
+    expect(failing.entries.map((e) => e.code).sort()).toEqual(['error', 'not_found_sheet'])
+  })
+
+  it('sends the requiere flag and boxes, and passes the assignment to assign and complete', async () => {
+    complete.mockClear()
+    await run(['OBC-3'], { assignment: { operator_ids: [1, 2] } })
+    const [orders, assignment] = complete.mock.calls[0]
+    expect(orders[0]).toMatchObject({ obc: 'OBC-3', requiere_etiquetado: true, piezas: null })
+    expect(assignment).toEqual({ operator_ids: [1, 2] })
+  })
+})

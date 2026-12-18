@@ -22,6 +22,7 @@ export const PERM_TO_MODULE = {
   inventory: 'inventario',
   devoluciones: 'devoluciones',
   surtido: 'surtido',
+  valor_anadido: 'surtido',
   anormalidades: 'anormalidades',
 }
 

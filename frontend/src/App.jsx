@@ -82,6 +82,8 @@ const DespachoFolios = lazy(() => import('./modules/Despacho/pages/Folios'))
 const DespachoFolioDetalle = lazy(() => import('./modules/Despacho/pages/FolioDetalle'))
 const DespachoValidar = lazy(() => import('./modules/Despacho/pages/Validar'))
 const OutboundReadyGate = lazy(() => import('./modules/WmsHub/components/OutboundReadyGate'))
+const ValorAnadidoOrdenes = lazy(() => import('./modules/ValorAnadido/pages/Ordenes'))
+const ValorAnadidoProductividad = lazy(() => import('./modules/ValorAnadido/pages/Productividad'))
 
 // Recepcion Module
 const RecepcionRecibir = lazy(() => import('./modules/Recepcion/pages/Recibir'))
@@ -298,6 +300,13 @@ function AppRoutes() {
         } />
         <Route path="surtido/registros" element={
           <PermissionRoute module="surtido.registros"><ErrorBoundary><SurtidoRegistros /></ErrorBoundary></PermissionRoute>
+        } />
+        {/* Valor Añadido (etiquetado): usa la misma hoja de salidas que Surtido y Despacho */}
+        <Route path="valor-anadido" element={
+          <PermissionRoute module="valor_anadido.ordenes"><ErrorBoundary><OutboundReadyGate><ValorAnadidoOrdenes /></OutboundReadyGate></ErrorBoundary></PermissionRoute>
+        } />
+        <Route path="valor-anadido/productividad" element={
+          <PermissionRoute module="valor_anadido.productividad"><ErrorBoundary><ValorAnadidoProductividad /></ErrorBoundary></PermissionRoute>
         } />
         <Route path="surtido/escaneo" element={<Navigate to="/surtido/validacion" replace />} />
         <Route path="surtido/historial" element={<Navigate to="/surtido/registros" replace />} />

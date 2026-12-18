@@ -1,4 +1,6 @@
 import { memo, useState, useRef, useCallback, useEffect, useMemo } from 'react'
+import EtiquetadoChip from '../../ValorAnadido/components/EtiquetadoChip'
+import { useEtiquetadoStatus } from '../../ValorAnadido/hooks/useEtiquetadoStatus'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient, useIsMutating } from '@tanstack/react-query'
 import {
@@ -423,6 +425,7 @@ export default function ValidarPorDestino({ folioId }) {
     return () => { cancelled = true }
   }, [orders, orderDetailsByNo])
 
+  const vaStatus = useEtiquetadoStatus(useMemo(() => orders.map(o => o.outbound_order_no), [orders]))
   const orderMetaByNo = useMemo(() => {
     const cachedByOrder = new Map(outboundRecords.map(record => [record.outboundOrderNo, record]))
     const map = new Map()
@@ -2018,6 +2021,7 @@ export default function ValidarPorDestino({ folioId }) {
                             <Tag className="h-3 w-3" />
                           </span>
                         )}
+                        <EtiquetadoChip compact va={vaStatus[order.outbound_order_no]} meta={meta} />
                         {needsProductLabel && (
                           <span
                             title={skuSatisfied ? t('desp.validar.destino.skuValidado') : t('desp.validar.destino.requiereSku')}

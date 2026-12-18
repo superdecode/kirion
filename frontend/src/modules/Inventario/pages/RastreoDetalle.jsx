@@ -1,11 +1,12 @@
 import React, { useState, useMemo, useEffect } from 'react'
+import EtiquetadoInfo from '../../ValorAnadido/components/EtiquetadoInfo'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query'
 import {
   Crosshair, ArrowLeft, User, Package, CheckCircle2, XCircle,
   Clock, Loader2, AlertTriangle, History, MessageSquare,
   Trash2, Search, X, ScanBarcode, ChevronUp, ChevronDown as ChevronDownIcon, Plus, Edit3, FileText,
-  FileDown, ClipboardList,
+  FileDown, ClipboardList, Tags,
 } from 'lucide-react'
 import Header from '../../../core/components/layout/Header'
 import Modal from '../../../core/components/common/Modal'
@@ -781,6 +782,16 @@ export default function RastreoDetalle() {
                       {t('rastreo.detalle.sinSurtidoTracking')}
                     </p>
                   )}
+                </div>
+              )}
+
+              {orden.outbound_order_no && (
+                <div className="mt-4 rounded-2xl border border-accent-100 bg-accent-50/35 p-4">
+                  <div className="mb-3 flex items-center gap-2">
+                    <Tags className="h-3.5 w-3.5 text-accent-600" />
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-accent-600">{t('va.rastreo.title')}</p>
+                  </div>
+                  <EtiquetadoInfo etiquetado={data?.data?.etiquetado} record={od} showBoxNote />
                 </div>
               )}
             </div>

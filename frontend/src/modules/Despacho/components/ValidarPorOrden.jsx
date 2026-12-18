@@ -1,4 +1,6 @@
 import { useState, useRef, useCallback, useEffect, useMemo, Fragment } from 'react'
+import EtiquetadoChip from '../../ValorAnadido/components/EtiquetadoChip'
+import { useEtiquetadoStatus } from '../../ValorAnadido/hooks/useEtiquetadoStatus'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -73,6 +75,7 @@ function ValidationPanel({ order, folioId, onUpdate, canEdit, onAutoConfirm, onC
   const { t } = useI18nStore()
   const scanRef = useRef(null)
   const [orderDetail, setOrderDetail] = useState(null)
+  const vaStatus = useEtiquetadoStatus(useMemo(() => [order.outbound_order_no], [order.outbound_order_no]))
   const [detailLoading, setDetailLoading] = useState(false)
   const [completed, setCompleted] = useState(false)
   const [currentTarimaNum, setCurrentTarimaNum] = useState(1)
@@ -621,6 +624,12 @@ function ValidationPanel({ order, folioId, onUpdate, canEdit, onAutoConfirm, onC
           </div>
         </div>
       </div>
+
+      {orderDetail && (
+        <div className="mb-2 flex items-center gap-2">
+          <EtiquetadoChip va={vaStatus[order.outbound_order_no]} meta={orderDetail} />
+        </div>
+      )}
 
       {pendingRelabel && (
         <div className="mb-2 flex items-center gap-2.5 rounded-xl border border-warning-300 bg-warning-50 px-3 py-2.5">

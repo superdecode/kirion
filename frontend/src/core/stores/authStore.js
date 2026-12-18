@@ -33,6 +33,14 @@ const MODULE_FALLBACKS = {
   'dropscan.folios': 'fep.folios',
   'despacho.validar': 'despacho.folios',
   'recepcion.validacion': 'recepcion.recibir',
+  // Valor Anadido hereda el acceso de Surtido Ordenes mientras el rol no defina sus propios permisos.
+  'valor_anadido.ordenes': 'surtido.ordenes',
+  'valor_anadido.asignar': 'surtido.ordenes',
+  'valor_anadido.completar': 'surtido.ordenes',
+  'valor_anadido.reabrir': 'surtido.ordenes',
+  'valor_anadido.exportar': 'surtido.ordenes',
+  'valor_anadido.equipos': 'surtido.ordenes',
+  'valor_anadido.productividad': 'surtido.ordenes',
 }
 
 function normalizeLevel(level) {
@@ -88,7 +96,10 @@ function getModuleLevel(permisos, modulePath) {
   // 'inventory' instead of 'inventario') only covers an absent path. Same as the backend.
   if (level !== null) return level
   const fallback = MODULE_FALLBACKS[modulePath]
-  return fallback ? lookupPath(permisos, fallback) : 'sin_acceso'
+  if (!fallback) return 'sin_acceso'
+  const inherited = lookupPath(permisos, fallback)
+  // Igual que el backend: heredar "crear" de Surtido no da mas que ver.
+  return modulePath.startsWith('valor_anadido.') && inherited === 'crear' ? 'ver' : inherited
 }
 
 // Prefer the es_admin_tenant flag introduced in migration 041.
