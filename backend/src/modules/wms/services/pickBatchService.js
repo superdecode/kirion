@@ -151,6 +151,29 @@ export function findLockedOrders(rows) {
   ))
 }
 
+/**
+ * Reintento idempotente: una orden cuyos eventos (client_event_id) ya existen en el servidor para esa misma
+ * orden es un commit que ya se aplico (la respuesta se perdio o el reintento llego despues), no una orden
+ * validada por otra via. Devuelve, por orden, si es reintento y en que lote quedo guardada.
+ *
+ * @param {{outbound_order_no: string, events: {client_event_id: string}[]}[]} orders payload del commit
+ * @param {{client_event_id: string, outbound_order_no: string, batch_id: string|null}[]} existing eventos ya guardados
+ * @returns {Map<string, {replay: boolean, batchId: string|null}>}
+ */
+export function classifyReplays(orders, existing) {
+  const saved = new Map()
+  for (const row of existing || []) saved.set(`${row.outbound_order_no}\u0000${row.client_event_id}`, row.batch_id ?? null)
+  const result = new Map()
+  for (const order of orders) {
+    const ids = (order.events || []).map(e => e.client_event_id)
+    const keys = ids.map(id => `${order.outbound_order_no}\u0000${id}`)
+    const replay = ids.length > 0 && keys.every(k => saved.has(k))
+    const batchIds = new Set(keys.map(k => saved.get(k)).filter(Boolean))
+    result.set(order.outbound_order_no, { replay, batchId: replay && batchIds.size === 1 ? [...batchIds][0] : null })
+  }
+  return result
+}
+
 export class OrdersAlreadyValidatedError extends Error {
   constructor(orders) {
     super('Hay órdenes que ya fueron validadas')
@@ -210,10 +233,33 @@ export async function commitBatch(req, body) {
        ORDER BY s.outbound_order_no, s.updated_at DESC`,
       [tenantId, obcs]
     )
-    const bloqueadas = findLockedOrders(previas.rows)
+    // Un reintento de un commit que ya se aplico no es un conflicto: se reconoce por sus client_event_id.
+    const eventIds = body.orders.flatMap(o => (o.events || []).map(e => e.client_event_id))
+    const guardados = await client.query(
+      `SELECT e.client_event_id, s.outbound_order_no, s.batch_id
+       FROM pick_events e JOIN pick_sessions s ON s.id = e.session_id AND s.tenant_id = e.tenant_id
+       WHERE e.tenant_id = $1 AND e.client_event_id = ANY($2::text[])`,
+      [tenantId, eventIds]
+    )
+    const replays = classifyReplays(body.orders, guardados.rows)
+    const bloqueadas = findLockedOrders(previas.rows).filter(r => !replays.get(r.outbound_order_no)?.replay)
     if (bloqueadas.length > 0) throw new OrdersAlreadyValidatedError(bloqueadas)
 
-    const totalCajas = body.orders.reduce(
+    // Ordenes ya guardadas por este mismo commit en un lote: se dejan donde estan y se avisa, sin duplicar el lote.
+    const yaGuardadas = body.orders.filter(o => replays.get(o.outbound_order_no)?.batchId)
+    const ordenes = body.orders.filter(o => !replays.get(o.outbound_order_no)?.batchId)
+    if (ordenes.length === 0) {
+      const batchId = replays.get(body.orders[0].outbound_order_no).batchId
+      const existente = await client.query('SELECT * FROM pick_batches WHERE id = $1 AND tenant_id = $2', [batchId, tenantId])
+      return {
+        batch: existente.rows[0],
+        sessions: previas.rows.map(r => ({ outbound_order_no: r.outbound_order_no, status: r.status, total_scanned: r.total_scanned, total_expected: r.total_expected, eventos_insertados: 0 })),
+        replay: true,
+        already_synced: yaGuardadas.map(o => o.outbound_order_no),
+      }
+    }
+
+    const totalCajas = ordenes.reduce(
       (sum, o) => sum + o.events.filter(e => e.scan_result === 'ok').length, 0
     )
 
@@ -225,7 +271,7 @@ export async function commitBatch(req, body) {
          (tenant_id, lote_numero, fecha_lote, operator_id, status, total_ordenes, total_cajas, total_tarimas, notes)
        VALUES ($1, $2, $3, $4, 'confirmado', $5, $6, $7, $8)
        RETURNING *`,
-      [tenantId, loteNumero, body.fecha_lote, operatorId, body.orders.length, totalCajas, body.tarimas.length,
+      [tenantId, loteNumero, body.fecha_lote, operatorId, ordenes.length, totalCajas, body.tarimas.length,
        normalizeOptionalText(body.notes)]
     )
     const batch = batchRes.rows[0]
@@ -242,7 +288,7 @@ export async function commitBatch(req, body) {
 
     const sessions = []
 
-    for (const order of body.orders) {
+    for (const order of ordenes) {
       const expectedBoxes = normalizeExpectedBoxes(order.expected_boxes)
       const parsedExpected = Number.parseInt(order.total_expected, 10)
       const totalExpected = Number.isInteger(parsedExpected) && parsedExpected > 0 ? parsedExpected : 0
@@ -412,6 +458,6 @@ export async function commitBatch(req, body) {
       })
     }
 
-    return { batch, sessions }
+    return { batch, sessions, ...(yaGuardadas.length > 0 ? { already_synced: yaGuardadas.map(o => o.outbound_order_no) } : {}) }
   })
 }

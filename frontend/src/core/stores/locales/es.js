@@ -2311,6 +2311,8 @@ export default {
     'surtido.validacion.complete_finish':           'Terminar',
     'surtido.lote.scan.alreadyValidated':    'Esa orden ya fue validada y no admite más cajas:',
     'surtido.lote.confirmar.yaValidadas':    'No se confirmó nada: estas órdenes ya fueron validadas —',
+    'surtido.lote.confirmar.yaGuardado': 'Este lote ya estaba guardado como {lote}. No se duplico nada.',
+    'surtido.lote.confirmar.yaSincronizadas': '{n} ordenes ya estaban guardadas por un envio anterior y se dejaron en su lote.',
     'surtido.lote.depura.title': 'Depurar lote',
     'surtido.lote.depura.intro': 'Algunas ordenes del lote ya estan validadas en el sistema. Guarda las que faltan y decide que hacer con las que ya estan.',
     'surtido.lote.depura.porGuardar': 'Por guardar',

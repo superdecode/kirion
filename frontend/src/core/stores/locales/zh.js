@@ -2384,6 +2384,8 @@ export default {
     'surtido.validacion.complete_finish':           '结束',
     'surtido.lote.scan.alreadyValidated':    '该订单已验货，不能再加箱：',
     'surtido.lote.confirmar.yaValidadas':    '未确认任何内容：以下订单已验货 —',
+    'surtido.lote.confirmar.yaGuardado': '该批次已保存为 {lote}，没有重复。',
+    'surtido.lote.confirmar.yaSincronizadas': '{n} 个订单已由之前的提交保存，保留在原批次中。',
     'surtido.lote.depura.title': '清理批次',
     'surtido.lote.depura.intro': '批次中有些订单已在系统中验证。保存尚未验证的订单，并决定如何处理已验证的订单。',
     'surtido.lote.depura.porGuardar': '待保存',

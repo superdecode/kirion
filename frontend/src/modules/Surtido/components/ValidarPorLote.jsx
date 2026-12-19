@@ -268,7 +268,14 @@ export default function ValidarPorLote({ tabId, fecha, isActive, onSessionChange
     mutationFn: (exclude = []) => commitPickBatch(excludeOrdersFromPayload(lote.commitPayload(notes), exclude)),
     onSuccess: (res, excluded = []) => {
       const loteNumero = res?.data?.batch?.lote_numero || ''
-      toast.success(t('surtido.lote.confirmar.exito').replace('{lote}', loteNumero))
+      // Reintento de un commit que el servidor ya habia aplicado: el lote ya existe, no se duplica.
+      const yaSincronizadas = res?.data?.already_synced ?? []
+      if (res?.data?.replay) {
+        toast.success(t('surtido.lote.confirmar.yaGuardado').replace('{lote}', loteNumero))
+      } else {
+        toast.success(t('surtido.lote.confirmar.exito').replace('{lote}', loteNumero))
+        if (yaSincronizadas.length > 0) toast.info(t('surtido.lote.confirmar.yaSincronizadas').replace('{n}', yaSincronizadas.length))
+      }
       setConfirmarModal(null)
       setNotes('')
       if (excluded.length > 0) cerrarDepuradora()

@@ -212,3 +212,35 @@ describe('findLockedOrders', () => {
     expect(findLockedOrders([])).toEqual([])
   })
 })
+
+import { classifyReplays } from '../modules/wms/services/pickBatchService.js'
+
+describe('classifyReplays (idempotent commit retry)', () => {
+  const order = (obc, ids) => ({ outbound_order_no: obc, events: ids.map((client_event_id) => ({ client_event_id })) })
+
+  it('recognizes an order whose events were all already saved, with the batch they were saved in', () => {
+    const result = classifyReplays([order('A', ['e1', 'e2'])], [
+      { client_event_id: 'e1', outbound_order_no: 'A', batch_id: 'B1' },
+      { client_event_id: 'e2', outbound_order_no: 'A', batch_id: 'B1' },
+    ])
+    expect(result.get('A')).toEqual({ replay: true, batchId: 'B1' })
+  })
+
+  it('is not a replay when any event is missing or belongs to another order', () => {
+    const result = classifyReplays([order('A', ['e1', 'e2']), order('B', ['e3'])], [
+      { client_event_id: 'e1', outbound_order_no: 'A', batch_id: 'B1' },
+      { client_event_id: 'e3', outbound_order_no: 'OTHER', batch_id: 'B1' },
+    ])
+    expect(result.get('A').replay).toBe(false)
+    expect(result.get('B').replay).toBe(false)
+  })
+
+  it('is a replay without batch when the events were saved outside a batch', () => {
+    const result = classifyReplays([order('A', ['e1'])], [{ client_event_id: 'e1', outbound_order_no: 'A', batch_id: null }])
+    expect(result.get('A')).toEqual({ replay: true, batchId: null })
+  })
+
+  it('an order without events is never a replay', () => {
+    expect(classifyReplays([order('A', [])], []).get('A').replay).toBe(false)
+  })
+})
