@@ -17,6 +17,16 @@ const serverReply = {
 const complete = vi.fn(async (orders) => ({ data: { results: orders.map((o) => ({ obc: o.obc, ...serverReply[o.obc] })) } }))
 const run = (codes, extra = {}) => processCompletion({ codes, index, vaMap: {}, assignment: null, complete, describe: describe_, t, ...extra })
 
+describe('processCompletion dispatched warning', () => {
+  it('keeps a dispatched order completed (ok) and adds an informational warning', async () => {
+    const reply = vi.fn(async (orders) => ({ data: { results: orders.map((o) => ({ obc: o.obc, ok: true, code: 'completed', operador: 'ANA', warning: 'dispatched' })) } }))
+    const { entries } = await run(['OBC-1'], { complete: reply })
+    expect(entries[0]).toMatchObject({ ok: true, warning: true })
+    expect(entries[0].text).toContain('va.warn.dispatched')
+    expect(countOutcomes(entries)).toEqual({ ok: 1, bad: 0 })
+  })
+})
+
 describe('processCompletion', () => {
   it('a mixed list completes the valid ones and explains each of the others', async () => {
     const { entries, needAssign } = await run(['obc-1', 'OBC-2', 'OBC-3', 'OBC-4', 'NOPE-9'])

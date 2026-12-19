@@ -116,7 +116,7 @@ export default function CompleteMode({ operators, teams, index, vaMap, canAssign
             </thead>
             <tbody>
               {log.map((e, i) => (
-                <tr key={`${e.obc}-${i}`} className={e.ok ? 'text-success-700' : 'text-danger-700'}>
+                <tr key={`${e.obc}-${i}`} className={!e.ok ? 'text-danger-700' : e.warning ? 'bg-warning-50 text-warning-800' : 'text-success-700'}>
                   <td className="px-2 py-1 font-mono font-semibold">{e.obc}</td>
                   <td className="px-2 py-1">{e.operador || '—'}</td>
                   <td className="px-2 py-1">{fmtTimeShort(e.time)}</td>

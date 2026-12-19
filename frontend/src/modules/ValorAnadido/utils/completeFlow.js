@@ -24,7 +24,8 @@ export async function processCompletion({ codes, index, vaMap, assignment, compl
       const res = await complete(orders, assignment)
       for (const r of res.data.results) {
         if (r.code === 'no_assignee') needAssign.push(orders.find((o) => o.obc === r.obc))
-        entries.push({ obc: r.obc, ok: r.ok, code: r.code, text: describe(r), operador: r.operador })
+        const warning = r.ok && r.warning ? t(`va.warn.${r.warning}`) : null
+        entries.push({ obc: r.obc, ok: r.ok, code: r.code, text: warning ? `${describe(r)}. ${warning}` : describe(r), operador: r.operador, warning: Boolean(warning) })
       }
     } catch {
       for (const o of orders) entries.push({ obc: o.obc, ok: false, code: 'error', text: t('va.code.error') })

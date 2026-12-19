@@ -46,6 +46,19 @@ export async function findBlockedOrders(run, tenantId, obcs) {
   return blocked
 }
 
+/** Ordenes con un embarque ya salido. Solo informativo: no impide asignar ni completar. */
+export async function isOrderDispatched(run, tenantId, obc) {
+  const { rows } = await run(
+    `SELECT EXISTS (SELECT 1 FROM dispatch_folio_orders fo
+                      JOIN dispatch_folios f ON f.id = fo.folio_id
+                     WHERE fo.tenant_id = $1 AND fo.outbound_order_no = $2
+                       AND f.estado <> 'cancelado' AND f.deleted_at IS NULL AND fo.estado <> 'devolucion'
+                       AND (f.estado = 'cerrado' OR fo.estado IN ('cargado', 'entregado'))) AS dispatched`,
+    [tenantId, obc],
+  )
+  return rows[0]?.dispatched === true
+}
+
 function completedInfo(row) {
   return {
     completed_at: row.completed_at,
@@ -170,7 +183,9 @@ export async function completeOrder(run, ctx, order, assignWith = null) {
   )
   if (rows.length === 0) return { obc, ok: false, code: 'already_completed' }
   await logEvent(run, ctx, { obc, action: 'complete', from: 'assigned', to: 'completed', members: rows[0].members, teamNombre: rows[0].team_nombre })
-  return { obc, ok: true, code: 'completed', completed_at: rows[0].completed_at, operador: operatorLabel(rows[0].members), members: rows[0].members }
+  // Aviso informativo: el etiquetado se registra igual aunque el embarque ya haya salido.
+  const warning = (await isOrderDispatched(run, ctx.tenantId, obc)) ? 'dispatched' : undefined
+  return { obc, ok: true, code: 'completed', completed_at: rows[0].completed_at, operador: operatorLabel(rows[0].members), members: rows[0].members, ...(warning ? { warning } : {}) }
 }
 
 /** Reabre una orden completada por error. Retira su productividad porque deja de estar completada. */

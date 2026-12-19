@@ -332,4 +332,5 @@ export default {
   'va.xl.skuLabels': 'Etiquetas SKU',
   'va.xl.yes': 'Sí',
   'va.xl.no': 'No',
+  'va.warn.dispatched': 'Aviso: la orden ya fue despachada en embarques',
 }

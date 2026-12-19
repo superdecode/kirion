@@ -316,4 +316,5 @@ export default {
   'va.xl.skuLabels': 'SKU 标签数',
   'va.xl.yes': '是',
   'va.xl.no': '否',
+  'va.warn.dispatched': '提示：该订单已在发运中发货',
 }
