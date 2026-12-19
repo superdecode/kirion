@@ -91,10 +91,20 @@ async function manualRows(req, from, to) {
   return rows
 }
 
+// La columna nota llega con la migracion 135; mientras no exista, se trabaja sin ella en vez de fallar.
+const MISSING_COLUMN = '42703'
+
 async function goalRows(req, from, to) {
-  const { rows } = await req.tQuery(
-    `SELECT to_char(fecha, 'YYYY-MM-DD') AS fecha, meta_obc, meta_cajas, nota FROM prod_day_goals
-      WHERE tenant_id = $1 AND fecha BETWEEN $2 AND $3`, [req.tenantId, from, to])
+  const params = [req.tenantId, from, to]
+  const sql = (nota) => `SELECT to_char(fecha, 'YYYY-MM-DD') AS fecha, meta_obc, meta_cajas, ${nota} AS nota FROM prod_day_goals
+      WHERE tenant_id = $1 AND fecha BETWEEN $2 AND $3`
+  let rows
+  try {
+    ({ rows } = await req.tQuery(sql('nota'), params))
+  } catch (err) {
+    if (err.code !== MISSING_COLUMN) throw err
+    ;({ rows } = await req.tQuery(sql('NULL::text'), params))
+  }
   return new Map(rows.map((r) => [r.fecha, r]))
 }
 
@@ -211,7 +221,10 @@ router.put('/dia', ...base, edit, async (req, res) => {
       }
     })
     res.json({ success: true, data: { saved: parsed.length } })
-  } catch (err) { serverError(res, 'dia.put', err) }
+  } catch (err) {
+    if (err.code === MISSING_COLUMN) return fail(res, 503, 'Falta aplicar la migracion 135 para guardar la nota de la meta')
+    serverError(res, 'dia.put', err)
+  }
 })
 
 // ── Bono (por defecto la semana de bono, sabado a viernes; se puede elegir fecha inicial y final) ────────
