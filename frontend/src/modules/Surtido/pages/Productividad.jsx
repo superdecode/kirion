@@ -17,6 +17,10 @@ import MetasModal from '../productividad/MetasModal'
 import CapturaModal from '../productividad/CapturaModal'
 
 const TABS = ['resumen', 'surtidores', 'validadores', 'bono']
+// Pestañas del reporte: estilo subrayado y cuadrado, distinto de los botones redondos de fecha.
+const tabCls = (on) => `-mb-px rounded-t-lg border-b-2 px-4 py-2 text-xs font-bold transition-colors ${
+  on ? 'border-accent-600 bg-accent-50 text-accent-700' : 'border-transparent text-warm-500 hover:bg-warm-50 hover:text-warm-700'}`
+
 const DATE_CLS = 'rounded-lg border border-warm-200 px-2.5 py-1.5 text-xs outline-none focus:border-primary-400'
 
 function presetsFor(today) {
@@ -96,9 +100,9 @@ export default function SurtidoProductividad() {
               </>
             )}
           </div>
-          <div className="flex flex-wrap gap-1.5" role="tablist">
+          <div className="flex flex-wrap gap-1 border-b border-warm-200" role="tablist">
             {TABS.map((k) => (
-              <button key={k} type="button" role="tab" aria-selected={tab === k} className={chipCls(tab === k)} onClick={() => setTab(k)}>{t(`sprod.tab.${k}`)}</button>
+              <button key={k} type="button" role="tab" aria-selected={tab === k} className={tabCls(tab === k)} onClick={() => setTab(k)}>{t(`sprod.tab.${k}`)}</button>
             ))}
           </div>
         </div>
