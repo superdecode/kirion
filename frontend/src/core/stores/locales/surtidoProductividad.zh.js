@@ -1,7 +1,7 @@
 // Productividad de Surtido的中文文本。合并到 zh.js。
 export default {
-  'nav.sur.productividad': '效率',
-  'sprod.title': '拣货效率',
+  'nav.sur.productividad': '效率报表',
+  'sprod.title': '效率报表',
   'sprod.export': '导出Excel',
   'sprod.from': '从',
   'sprod.to': '至',
