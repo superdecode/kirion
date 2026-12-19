@@ -4,7 +4,7 @@ import { Ban, Edit3, Users } from 'lucide-react'
 import { useI18nStore } from '../../../core/stores/i18nStore'
 import { useToastStore } from '../../../core/stores/toastStore'
 import { createTeam, updateTeam, deactivateTeam } from '../services/valorAnadidoService'
-import CatalogCard, { useCatalogSearch, upper } from './CatalogCard'
+import CatalogCard, { useCatalogSearch } from './CatalogCard'
 import AssigneePicker from './AssigneePicker'
 import { apiErrorText } from '../utils/apiError'
 
@@ -37,7 +37,7 @@ export default function TeamsPanel({ teams, operators, canCreate, canUpdate }) {
       createForm={draft && (
         <div className="space-y-3">
           <input className="input-field w-full max-w-sm" placeholder={t('va.teams.name')} aria-label={t('va.teams.name')} maxLength={80} autoFocus
-            value={draft.nombre} onChange={(e) => setDraft({ ...draft, nombre: upper(e.target.value) })} />
+            value={draft.nombre} onChange={(e) => setDraft({ ...draft, nombre: e.target.value })} />
           <p className="text-xs font-semibold text-warm-600">{t('va.teams.members')}</p>
           <AssigneePicker operators={operators} teams={[]} value={{ operatorIds: draft.operatorIds, teamId: null }}
             onChange={(v) => setDraft({ ...draft, operatorIds: v.operatorIds })} />
