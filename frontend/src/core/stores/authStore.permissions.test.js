@@ -44,3 +44,25 @@ describe('legacy permission fallback (same rule as the backend)', () => {
     expect(useAuthStore.getState().hasPermission('inventario.registros', 'ver')).toBe(true)
   })
 })
+
+describe('Productividad de Surtido permissions', () => {
+  it('inherits view from Surtido Registros, never edit', () => {
+    withPermisos({ surtido: { registros: 'actualizar' } })
+    const s = useAuthStore.getState()
+    expect(s.canView('surtido.productividad')).toBe(true)
+    expect(s.hasPermission('surtido.productividad', 'ver')).toBe(true)
+    expect(s.hasPermission('surtido.productividad', 'actualizar')).toBe(false)
+  })
+  it('an explicit level on the role wins over the inherited one', () => {
+    withPermisos({ surtido: { registros: 'sin_acceso', productividad: 'actualizar' } })
+    const s = useAuthStore.getState()
+    expect(s.canView('surtido.productividad')).toBe(true)
+    expect(s.hasPermission('surtido.productividad', 'actualizar')).toBe(true)
+    withPermisos({ surtido: { registros: 'actualizar', productividad: 'sin_acceso' } })
+    expect(useAuthStore.getState().canView('surtido.productividad')).toBe(false)
+  })
+  it('a role without Registros and without its own level does not see it', () => {
+    withPermisos({ surtido: { validacion: 'crear' } })
+    expect(useAuthStore.getState().canView('surtido.productividad')).toBe(false)
+  })
+})

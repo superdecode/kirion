@@ -2027,6 +2027,7 @@ export default {
     'perm.sub.surtido.escaneo':       'Validación',
     'perm.sub.surtido.validacion':    'Validación',
     'perm.sub.surtido.registros':     'Registros',
+    'perm.sub.surtido.productividad': 'Productividad',
     'perm.sub.surtido.assign':        'Asignación',
     'perm.sub.surtido.admin':         'Administración Total',
     'perm.sub.sistema.wms':           'Conexión WMS',

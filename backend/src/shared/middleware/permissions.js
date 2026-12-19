@@ -109,6 +109,11 @@ function lookupPath(permisos, path) {
   return findLevel(permisos, path) ?? 'sin_acceso'
 }
 
+// Modulos nuevos que heredan el acceso de otro mientras el rol no defina el suyo: solo para consultar.
+// Editar (metas, captura, asignar) siempre se concede de forma explicita en el rol.
+const heredaSoloVer = (modulePath) => modulePath.startsWith('valor_anadido.') || modulePath === 'surtido.productividad'
+const capToView = (level) => (['crear', 'actualizar', 'eliminar'].includes(level) ? 'ver' : level)
+
 function getPermissionLevel(permisos, modulePath) {
   if (!permisos || !modulePath) return 'sin_acceso'
 
@@ -121,7 +126,7 @@ function getPermissionLevel(permisos, modulePath) {
   if (!fallback) return 'sin_acceso'
   const inherited = lookupPath(permisos, fallback)
   // En Surtido asignar y cambiar estado exigen "actualizar": heredar "crear" no debe dar mas que ver.
-  return modulePath.startsWith('valor_anadido.') && inherited === 'crear' ? 'ver' : inherited
+  return heredaSoloVer(modulePath) ? capToView(inherited) : inherited
 }
 
 /**

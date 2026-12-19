@@ -67,6 +67,7 @@ const MODULE_GROUPS = [
       { key: 'surtido.validacion', label: 'Validar',   labelKey: 'perm.sub.surtido.validar' },
       { key: 'surtido.ordenes',    label: 'Órdenes',   labelKey: 'perm.sub.surtido.ordenes' },
       { key: 'surtido.registros',  label: 'Registros', labelKey: 'perm.sub.surtido.registros' },
+      { key: 'surtido.productividad', label: 'Productividad', labelKey: 'perm.sub.surtido.productividad' },
     ]
   },
   {
@@ -1089,6 +1090,11 @@ function RoleFormModal({ isOpen, onClose, role }) {
     if (parts[0] === 'valor_anadido' && permisos.valor_anadido?.[parts[1]] === undefined) {
       const inherited = normalizeLevel(permisos.surtido?.ordenes)
       return inherited === 'crear' ? 'ver' : inherited
+    }
+    // Productividad de Surtido hereda de Surtido > Registros (solo consulta) hasta que el rol defina su propio nivel.
+    if (moduleKey === 'surtido.productividad' && permisos.surtido?.productividad === undefined) {
+      const inherited = normalizeLevel(permisos.surtido?.registros)
+      return ['crear', 'actualizar', 'eliminar'].includes(inherited) ? 'ver' : inherited
     }
     if (parts.length === 2) return normalizeLevel(permisos[parts[0]]?.[parts[1]])
     return normalizeLevel(permisos[parts[0]])

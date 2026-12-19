@@ -2107,6 +2107,7 @@ export default {
     'perm.sub.surtido.escaneo':       '复核扫描',
     'perm.sub.surtido.validacion':    '复核扫描',
     'perm.sub.surtido.registros':     '记录',
+    'perm.sub.surtido.productividad': '效率报表',
     'perm.sub.surtido.assign':        '分配',
     'perm.sub.surtido.admin':         '管理员',
     'perm.sub.sistema.wms':           'WMS 连接',
