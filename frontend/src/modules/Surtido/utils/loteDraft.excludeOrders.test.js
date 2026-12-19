@@ -14,3 +14,26 @@ describe('excludeOrdersFromPayload', () => {
     expect(excludeOrdersFromPayload(payload, undefined).orders).toHaveLength(3)
   })
 })
+
+import { keepOnlyOrders, boxesByOrder } from './loteDraft'
+
+describe('depuradora draft helpers', () => {
+  const draft = {
+    dateKey: 'd', tarimas: [{ ref: 'T01' }], activeTarimaRef: 'T01',
+    scans: [
+      { id: '1', orderNo: 'A', result: 'ok' }, { id: '2', orderNo: 'A', result: 'ok' },
+      { id: '3', orderNo: 'B', result: 'ok' }, { id: '4', orderNo: 'B', result: 'duplicate' },
+      { id: '5', orderNo: null, result: 'not_found' },
+    ],
+  }
+  it('keeps only the scans of the orders left in the draft', () => {
+    const out = keepOnlyOrders(draft, ['B'])
+    expect(out.scans.map((s) => s.id)).toEqual(['3', '4'])
+    expect(out.tarimas).toEqual(draft.tarimas)
+    expect(draft.scans).toHaveLength(5)
+    expect(keepOnlyOrders(draft, []).scans).toEqual([])
+  })
+  it('counts only valid boxes per order', () => {
+    expect([...boxesByOrder(draft)]).toEqual([['A', 2], ['B', 1]])
+  })
+})

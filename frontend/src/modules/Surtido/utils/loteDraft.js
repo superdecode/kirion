@@ -330,6 +330,21 @@ export function excludeOrdersFromPayload(payload, obcs) {
   return { ...payload, orders: payload.orders.filter((o) => !out.has(String(o.outbound_order_no))) }
 }
 
+/** Borrador que conserva solo los escaneos de las ordenes indicadas (el resto ya se guardo o se descarto). */
+export function keepOnlyOrders(draft, obcs) {
+  const keep = new Set((obcs || []).map(String))
+  return { ...draft, scans: draft.scans.filter((s) => s.orderNo && keep.has(String(s.orderNo))) }
+}
+
+/** Cajas validadas por orden en el borrador: Map(orden -> cantidad). */
+export function boxesByOrder(draft) {
+  const map = new Map()
+  for (const s of draft.scans) {
+    if (s.result === 'ok' && s.orderNo) map.set(s.orderNo, (map.get(s.orderNo) || 0) + 1)
+  }
+  return map
+}
+
 /**
  * Escaneos que no se pudieron asignar a ninguna caja (o que sí, pero no
  * cuentan como una nueva unidad válida): sin match, ambiguos, de una orden ya

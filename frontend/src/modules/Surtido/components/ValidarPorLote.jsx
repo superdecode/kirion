@@ -24,6 +24,7 @@ import LoteRechazosPanel from './LoteRechazosPanel'
 import LotePoolSidebar from './LotePoolSidebar'
 import LoteForzarFechaModal from './LoteForzarFechaModal'
 import LoteConfirmarModal from './LoteConfirmarModal'
+import LoteDepuradoraModal from './LoteDepuradoraModal'
 import { excludeOrdersFromPayload } from '../utils/loteDraft'
 
 const RESULT_BAR_MS = 10_000
@@ -43,8 +44,9 @@ export default function ValidarPorLote({ tabId, fecha, isActive, onSessionChange
   const scanRef = useRef(null)
   const [forzarModal, setForzarModal] = useState(null)
   const [confirmarModal, setConfirmarModal] = useState(null)
-  // Ordenes del lote que el servidor ya tiene validadas; se pueden excluir para confirmar el resto.
-  const [conflictObcs, setConflictObcs] = useState([])
+  // Depuradora: ordenes que el servidor ya tiene validadas y la decision (dejar / eliminar) de cada una.
+  const [conflicts, setConflicts] = useState([])
+  const [decisions, setDecisions] = useState({})
   const [notes, setNotes] = useState('')
   // En desktop el panel de órdenes vive "en flujo" y arranca visible; en
   // pantallas <lg pasa a ser un bottom sheet (ver LotePoolSidebar) que
@@ -243,15 +245,34 @@ export default function ValidarPorLote({ tabId, fecha, isActive, onSessionChange
     lote.cancelDraft()
   }
 
+  // Tras depurar: se queda en el borrador solo lo que el operador decidio "dejar"; si no queda nada, se limpia.
+  function cerrarDepuradora() {
+    const dejar = conflicts.map(o => o.outbound_order_no).filter(obc => decisions[obc] === 'dejar')
+    if (dejar.length > 0) lote.keepOrders(dejar)
+    else lote.cancelDraft()
+    setConflicts([])
+    setDecisions({})
+  }
+
+  const conflictObcs = conflicts.map(o => o.outbound_order_no)
+  const porGuardar = conflicts.length === 0 ? [] : lote.commitPayload(notes).orders
+    .filter(o => !conflictObcs.includes(o.outbound_order_no))
+    .map(o => ({ obc: o.outbound_order_no, boxes: o.events.filter(e => e.scan_result === 'ok').length }))
+
+  function aplicarDepuradora() {
+    if (porGuardar.length === 0) { cerrarDepuradora(); return }
+    doCommit(conflictObcs)
+  }
+
   const { mutate: doCommit, isPending: isCommitting } = useMutation({
     mutationFn: (exclude = []) => commitPickBatch(excludeOrdersFromPayload(lote.commitPayload(notes), exclude)),
-    onSuccess: (res) => {
+    onSuccess: (res, excluded = []) => {
       const loteNumero = res?.data?.batch?.lote_numero || ''
       toast.success(t('surtido.lote.confirmar.exito').replace('{lote}', loteNumero))
       setConfirmarModal(null)
-      setConflictObcs([])
       setNotes('')
-      lote.cancelDraft()
+      if (excluded.length > 0) cerrarDepuradora()
+      else lote.cancelDraft()
       qc.invalidateQueries({ queryKey: ['surtido-lote-estado'] })
       qc.invalidateQueries({ queryKey: ['surtido-scan-sessions'] })
       qc.invalidateQueries({ queryKey: ['wms-order-tracking'] })
@@ -268,9 +289,11 @@ export default function ValidarPorLote({ tabId, fecha, isActive, onSessionChange
       }
       const data = err.response.data
       if (data?.code === 'ORDERS_ALREADY_VALIDATED') {
-        const obcsConflicto = (data.details?.orders ?? []).map(o => o.outbound_order_no)
-        setConflictObcs(obcsConflicto)
-        toast.error(`${t('surtido.lote.confirmar.yaValidadas')} ${obcsConflicto.join(', ')}`)
+        // En vez de un error: se abre la depuradora para guardar las que faltan y decidir sobre las que ya estan.
+        const lista = (data.details?.orders ?? []).map(o => ({ ...o, draftBoxes: lote.boxCounts.get(o.outbound_order_no) || 0 }))
+        setConflicts(lista)
+        setDecisions(Object.fromEntries(lista.map(o => [o.outbound_order_no, 'dejar'])))
+        setConfirmarModal(null)
         // El estado del pool quedó viejo: se refresca para bloquear esas cajas.
         qc.invalidateQueries({ queryKey: ['surtido-lote-estado'] })
         return
@@ -507,8 +530,7 @@ export default function ValidarPorLote({ tabId, fecha, isActive, onSessionChange
         notes={notes}
         onNotesChange={setNotes}
         isPending={isCommitting}
-        conflictObcs={conflictObcs}
-        onClose={() => { setConfirmarModal(null); setConflictObcs([]) }}
+        onClose={() => setConfirmarModal(null)}
         onConfirm={() => {
           if (confirmarModal === 'cancelar') {
             setNotes('')
@@ -525,12 +547,20 @@ export default function ValidarPorLote({ tabId, fecha, isActive, onSessionChange
             encolarCommit()
             return
           }
-          if (conflictObcs.length > 0) {
-            const restantes = excludeOrdersFromPayload(lote.commitPayload(notes), conflictObcs).orders.length
-            if (restantes === 0) { toast.error(t('surtido.lote.confirmar.sinRestantes')); return }
-          }
-          doCommit(conflictObcs)
+          doCommit()
         }}
+      />
+
+      <LoteDepuradoraModal
+        isOpen={conflicts.length > 0}
+        toSave={porGuardar}
+        conflicts={conflicts}
+        decisions={decisions}
+        onDecision={(obc, choice) => setDecisions(prev => ({ ...prev, [obc]: choice }))}
+        onSetAll={(choice) => setDecisions(Object.fromEntries(conflictObcs.map(obc => [obc, choice])))}
+        onApply={aplicarDepuradora}
+        onClose={() => { setConflicts([]); setDecisions({}) }}
+        isPending={isCommitting}
       />
     </div>
   )

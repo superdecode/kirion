@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   createDraft, scanDraft, setTarimaUbicacion, advanceTarima, removeScan, removeTarima,
-  canRemoveScan, canRemoveTarima, draftSummary, orderProgress, buildCommitPayload, rejectedScans,
+  canRemoveScan, canRemoveTarima, draftSummary, orderProgress, buildCommitPayload, rejectedScans, keepOnlyOrders, boxesByOrder,
 } from '../utils/loteDraft'
 
 /**
@@ -106,6 +106,9 @@ export function useLoteDraft({ tabId, dateKey, pool, operatorId, permission, val
     commitDraft(createDraft({ dateKey, operatorId }))
   }, [tabId, dateKey, operatorId, commitDraft])
 
+  const keepOrders = useCallback((obcs) => commitDraft(keepOnlyOrders(draftRef.current, obcs)), [commitDraft])
+  const boxCounts = useMemo(() => boxesByOrder(draft), [draft])
+
   const summary = useMemo(() => draftSummary(draft, pool), [draft, pool])
   const progress = useMemo(() => orderProgress(draft, pool), [draft, pool])
   const rejected = useMemo(() => rejectedScans(draft), [draft])
@@ -126,6 +129,8 @@ export function useLoteDraft({ tabId, dateKey, pool, operatorId, permission, val
     canRemoveScanById: (id) => canRemoveScan(draft, id, permission),
     canRemoveTarimaByRef: (ref) => canRemoveTarima(draft, ref, permission),
     cancelDraft,
+    keepOrders,
+    boxCounts,
     commitPayload: (notes) => buildCommitPayload(draft, pool, notes),
   }
 }
