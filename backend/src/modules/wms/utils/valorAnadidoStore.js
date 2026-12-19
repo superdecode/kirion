@@ -26,25 +26,22 @@ async function lockOrder(run, tenantId, obc) {
   return rows[0] ?? null
 }
 
-/** Ordenes canceladas o ya despachadas: no se pueden asignar ni completar. */
+/**
+ * Ordenes canceladas: no se pueden asignar ni completar. Una orden ya despachada si se puede completar:
+ * el etiquetado se registra aunque el embarque haya salido antes.
+ */
 export async function findBlockedOrders(run, tenantId, obcs) {
   if (obcs.length === 0) return new Map()
   const { rows } = await run(
     `SELECT o.obc,
             (SELECT t.status FROM pick_order_tracking t
-              WHERE t.tenant_id = $1 AND t.outbound_order_no = o.obc) AS tracking_status,
-            EXISTS (SELECT 1 FROM dispatch_folio_orders fo
-                      JOIN dispatch_folios f ON f.id = fo.folio_id
-                     WHERE fo.tenant_id = $1 AND fo.outbound_order_no = o.obc
-                       AND f.estado <> 'cancelado' AND f.deleted_at IS NULL AND fo.estado <> 'devolucion'
-                       AND (f.estado = 'cerrado' OR fo.estado IN ('cargado', 'entregado'))) AS dispatched
+              WHERE t.tenant_id = $1 AND t.outbound_order_no = o.obc) AS tracking_status
        FROM unnest($2::text[]) AS o(obc)`,
     [tenantId, obcs],
   )
   const blocked = new Map()
   for (const row of rows) {
     if (row.tracking_status === 'cancelled') blocked.set(row.obc, 'cancelled')
-    else if (row.dispatched) blocked.set(row.obc, 'dispatched')
   }
   return blocked
 }

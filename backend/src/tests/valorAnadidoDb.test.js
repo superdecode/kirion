@@ -91,16 +91,16 @@ describe.skipIf(!url)('Valor Anadido sobre Postgres', () => {
     expect(both).toMatchObject({ ok: true, operador: 'LUIS' })
   })
 
-  it('rejects orders that do not need labeling, are cancelled or were dispatched', async () => {
+  it('rejects orders that do not need labeling or are cancelled, but accepts dispatched ones', async () => {
     const noReq = await tx((run) => completeOrder(run, ctx(), { obc: 'X1', requiere_etiquetado: false }))
     expect(noReq.code).toBe('no_requiere')
     await pool.query("INSERT INTO pick_order_tracking (tenant_id, outbound_order_no, status) VALUES ($1, 'X2', 'cancelled')", [tenantId])
     const folio = (await pool.query("INSERT INTO dispatch_folios (tenant_id, estado) VALUES ($1, 'cerrado') RETURNING id", [tenantId])).rows[0].id
     await pool.query("INSERT INTO dispatch_folio_orders (tenant_id, folio_id, outbound_order_no) VALUES ($1, $2, 'X3')", [tenantId, folio])
     const blocked = await tx((run) => findBlockedOrders(run, tenantId, ['X2', 'X3', 'X4']))
-    expect(Object.fromEntries(blocked)).toEqual({ X2: 'cancelled', X3: 'dispatched' })
+    expect(Object.fromEntries(blocked)).toEqual({ X2: 'cancelled' })
     const res = await tx((run) => assignOrders(run, ctx(), { orders: orders('X2', 'X3', 'X4'), ...asOne('ANA') }))
-    expect(res.map((r) => r.code)).toEqual(['cancelled', 'dispatched', 'assigned'])
+    expect(res.map((r) => r.code)).toEqual(['cancelled', 'assigned', 'assigned'])
   })
 
   it('a team order credits one third to each of three people and still counts one order', async () => {

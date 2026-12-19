@@ -54,7 +54,7 @@ export function buildRow(record, { tracking, va, dispatch }) {
     completedAt: va?.completed_at ?? null,
     dispatch: dispatch ?? null,
     cancelled,
-    closedForWork: cancelled || dispatch === 'despachada',
+    closedForWork: cancelled,
   }
 }
 

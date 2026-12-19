@@ -233,7 +233,6 @@ export default {
   'va.code.no_assignee': 'No tiene operador asignado',
   'va.code.no_requiere': 'No requiere etiquetado',
   'va.code.cancelled': 'La orden está cancelada',
-  'va.code.dispatched': 'La orden ya fue despachada',
   'va.code.not_assigned': 'La orden no está asignada',
   'va.code.not_completed': 'La orden no está completada',
   'va.code.error': 'Error al guardar',

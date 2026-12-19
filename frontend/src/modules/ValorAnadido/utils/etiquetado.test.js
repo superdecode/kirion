@@ -40,10 +40,10 @@ describe('rows and tabs', () => {
     expect(byObc.NA.vaState).toBe('no_aplica')
     expect(byObc.P2.hasRecord).toBe(false)
   })
-  it('counts the tabs: pending excludes cancelled, dispatched and not-applicable orders', () => {
-    expect(countTabs(rows)).toEqual({ pendientes: 2, asignadas: 1, anomalias: 0, completadas: 1, todas: 7 })
+  it('counts the tabs: pending excludes cancelled and not-applicable orders; dispatched orders still count', () => {
+    expect(countTabs(rows)).toEqual({ pendientes: 3, asignadas: 1, anomalias: 0, completadas: 1, todas: 7 })
     expect(matchesTab(byObc.CAN, 'pendientes')).toBe(false)
-    expect(matchesTab(byObc.DES, 'pendientes')).toBe(false)
+    expect(matchesTab(byObc.DES, 'pendientes')).toBe(true)
     expect(matchesTab(byObc.NA, 'pendientes')).toBe(false)
   })
   it('flags orders that are not finished in Surtido', () => {

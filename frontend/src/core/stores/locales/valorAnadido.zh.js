@@ -223,7 +223,6 @@ export default {
   'va.code.no_assignee': '未分配操作员',
   'va.code.no_requiere': '无需贴标',
   'va.code.cancelled': '订单已取消',
-  'va.code.dispatched': '订单已发货',
   'va.code.not_assigned': '订单未分配',
   'va.code.not_completed': '订单未完成',
   'va.code.error': '保存失败',
