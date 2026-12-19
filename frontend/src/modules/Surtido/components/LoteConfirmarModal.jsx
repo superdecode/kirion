@@ -20,7 +20,7 @@ function Kpi({ label, value, accent, tone }) {
 }
 
 export default function LoteConfirmarModal({
-  isOpen, mode, summary, notes, onNotesChange, onConfirm, onClose, isPending,
+  isOpen, mode, summary, notes, onNotesChange, onConfirm, onClose, isPending, conflictObcs = [],
 }) {
   const { t } = useI18nStore()
   const esCancelar = mode === 'cancelar'
@@ -45,7 +45,7 @@ export default function LoteConfirmarModal({
             }`}
           >
             {isPending && <Loader2 size={13} className="animate-spin" />}
-            {esCancelar ? t('surtido.lote.cancelar.confirmar') : t('surtido.lote.confirmar')}
+            {esCancelar ? t('surtido.lote.cancelar.confirmar') : conflictObcs.length > 0 ? t('surtido.lote.confirmar.excluirConfirmar') : t('surtido.lote.confirmar')}
           </button>
         </div>
       }
@@ -53,6 +53,14 @@ export default function LoteConfirmarModal({
       <p className="text-sm text-warm-700 leading-relaxed">
         {esCancelar ? t('surtido.lote.cancelar.intro') : t('surtido.lote.confirmar.intro')}
       </p>
+
+      {!esCancelar && conflictObcs.length > 0 && (
+        <div role="alert" className="mt-3 rounded-xl border border-warning-300 bg-warning-50 px-3 py-2">
+          <p className="text-xs font-semibold text-warning-800">{t('surtido.lote.confirmar.conflictTitle')}</p>
+          <p className="mt-0.5 break-all font-mono text-[11px] text-warning-800">{conflictObcs.join(', ')}</p>
+          <p className="mt-1 text-[11px] leading-relaxed text-warning-700">{t('surtido.lote.confirmar.conflictBody')}</p>
+        </div>
+      )}
 
       {esCancelar ? (
         <div className="mt-3">

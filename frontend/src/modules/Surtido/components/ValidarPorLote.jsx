@@ -24,6 +24,7 @@ import LoteRechazosPanel from './LoteRechazosPanel'
 import LotePoolSidebar from './LotePoolSidebar'
 import LoteForzarFechaModal from './LoteForzarFechaModal'
 import LoteConfirmarModal from './LoteConfirmarModal'
+import { excludeOrdersFromPayload } from '../utils/loteDraft'
 
 const RESULT_BAR_MS = 10_000
 
@@ -42,6 +43,8 @@ export default function ValidarPorLote({ tabId, fecha, isActive, onSessionChange
   const scanRef = useRef(null)
   const [forzarModal, setForzarModal] = useState(null)
   const [confirmarModal, setConfirmarModal] = useState(null)
+  // Ordenes del lote que el servidor ya tiene validadas; se pueden excluir para confirmar el resto.
+  const [conflictObcs, setConflictObcs] = useState([])
   const [notes, setNotes] = useState('')
   // En desktop el panel de órdenes vive "en flujo" y arranca visible; en
   // pantallas <lg pasa a ser un bottom sheet (ver LotePoolSidebar) que
@@ -241,11 +244,12 @@ export default function ValidarPorLote({ tabId, fecha, isActive, onSessionChange
   }
 
   const { mutate: doCommit, isPending: isCommitting } = useMutation({
-    mutationFn: () => commitPickBatch(lote.commitPayload(notes)),
+    mutationFn: (exclude = []) => commitPickBatch(excludeOrdersFromPayload(lote.commitPayload(notes), exclude)),
     onSuccess: (res) => {
       const loteNumero = res?.data?.batch?.lote_numero || ''
       toast.success(t('surtido.lote.confirmar.exito').replace('{lote}', loteNumero))
       setConfirmarModal(null)
+      setConflictObcs([])
       setNotes('')
       lote.cancelDraft()
       qc.invalidateQueries({ queryKey: ['surtido-lote-estado'] })
@@ -264,8 +268,9 @@ export default function ValidarPorLote({ tabId, fecha, isActive, onSessionChange
       }
       const data = err.response.data
       if (data?.code === 'ORDERS_ALREADY_VALIDATED') {
-        const obcsEnConflicto = (data.details?.orders ?? []).map(o => o.outbound_order_no).join(', ')
-        toast.error(`${t('surtido.lote.confirmar.yaValidadas')} ${obcsEnConflicto}`)
+        const obcsConflicto = (data.details?.orders ?? []).map(o => o.outbound_order_no)
+        setConflictObcs(obcsConflicto)
+        toast.error(`${t('surtido.lote.confirmar.yaValidadas')} ${obcsConflicto.join(', ')}`)
         // El estado del pool quedó viejo: se refresca para bloquear esas cajas.
         qc.invalidateQueries({ queryKey: ['surtido-lote-estado'] })
         return
@@ -502,7 +507,8 @@ export default function ValidarPorLote({ tabId, fecha, isActive, onSessionChange
         notes={notes}
         onNotesChange={setNotes}
         isPending={isCommitting}
-        onClose={() => setConfirmarModal(null)}
+        conflictObcs={conflictObcs}
+        onClose={() => { setConfirmarModal(null); setConflictObcs([]) }}
         onConfirm={() => {
           if (confirmarModal === 'cancelar') {
             setNotes('')
@@ -519,7 +525,11 @@ export default function ValidarPorLote({ tabId, fecha, isActive, onSessionChange
             encolarCommit()
             return
           }
-          doCommit()
+          if (conflictObcs.length > 0) {
+            const restantes = excludeOrdersFromPayload(lote.commitPayload(notes), conflictObcs).orders.length
+            if (restantes === 0) { toast.error(t('surtido.lote.confirmar.sinRestantes')); return }
+          }
+          doCommit(conflictObcs)
         }}
       />
     </div>

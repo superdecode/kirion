@@ -322,6 +322,15 @@ export function buildCommitPayload(draft, pool, notes) {
 }
 
 /**
+ * Payload sin las ordenes indicadas (las que el servidor reporta como ya validadas), para confirmar el
+ * resto del lote en vez de dejarlo bloqueado. No muta el payload original.
+ */
+export function excludeOrdersFromPayload(payload, obcs) {
+  const out = new Set((obcs || []).map(String))
+  return { ...payload, orders: payload.orders.filter((o) => !out.has(String(o.outbound_order_no))) }
+}
+
+/**
  * Escaneos que no se pudieron asignar a ninguna caja (o que sí, pero no
  * cuentan como una nueva unidad válida): sin match, ambiguos, de una orden ya
  * cerrada, o duplicados. Es lo único que le queda al operador para revisar
