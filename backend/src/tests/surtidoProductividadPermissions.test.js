@@ -2,8 +2,8 @@ import { describe, it, expect } from 'vitest'
 import { getPermissionLevel } from '../shared/middleware/permissions.js'
 
 describe('surtido.productividad permission level', () => {
-  it('inherits view from surtido.registros but never edit', () => {
-    expect(getPermissionLevel({ surtido: { registros: 'actualizar' } }, 'surtido.productividad')).toBe('ver')
+  it('inherits the surtido.registros level, so editing Registros allows capturing', () => {
+    expect(getPermissionLevel({ surtido: { registros: 'actualizar' } }, 'surtido.productividad')).toBe('actualizar')
     expect(getPermissionLevel({ surtido: { registros: 'ver' } }, 'surtido.productividad')).toBe('ver')
   })
   it('an explicit level wins, including sin_acceso', () => {

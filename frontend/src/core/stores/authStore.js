@@ -41,7 +41,7 @@ const MODULE_FALLBACKS = {
   'valor_anadido.exportar': 'surtido.ordenes',
   'valor_anadido.equipos': 'surtido.ordenes',
   'valor_anadido.productividad': 'surtido.ordenes',
-  // Productividad de Surtido hereda el acceso de Surtido Registros (consultar y, con actualizar, editar metas y captura).
+  // Productividad de Surtido hereda el nivel de Surtido Registros (con actualizar se captura y se editan las metas).
   'surtido.productividad': 'surtido.registros',
 }
 
@@ -90,9 +90,6 @@ function lookupPath(permisos, path) {
   return findLevel(permisos, path) ?? 'sin_acceso'
 }
 
-// Modulos nuevos que heredan el acceso de otro mientras el rol no defina el suyo: solo para consultar.
-const heredaSoloVer = (modulePath) => modulePath.startsWith('valor_anadido.') || modulePath === 'surtido.productividad'
-const capToView = (level) => (['crear', 'actualizar', 'eliminar'].includes(level) ? 'ver' : level)
 
 function getModuleLevel(permisos, modulePath) {
   if (!permisos || !modulePath) return 'sin_acceso'
@@ -105,7 +102,7 @@ function getModuleLevel(permisos, modulePath) {
   if (!fallback) return 'sin_acceso'
   const inherited = lookupPath(permisos, fallback)
   // Igual que el backend: heredar "crear" de Surtido no da mas que ver.
-  return heredaSoloVer(modulePath) ? capToView(inherited) : inherited
+  return modulePath.startsWith('valor_anadido.') && inherited === 'crear' ? 'ver' : inherited
 }
 
 // Prefer the es_admin_tenant flag introduced in migration 041.

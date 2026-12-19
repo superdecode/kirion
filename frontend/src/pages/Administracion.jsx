@@ -1091,10 +1091,9 @@ function RoleFormModal({ isOpen, onClose, role }) {
       const inherited = normalizeLevel(permisos.surtido?.ordenes)
       return inherited === 'crear' ? 'ver' : inherited
     }
-    // Productividad de Surtido hereda de Surtido > Registros (solo consulta) hasta que el rol defina su propio nivel.
+    // Productividad de Surtido hereda el nivel de Surtido > Registros hasta que el rol defina su propio nivel.
     if (moduleKey === 'surtido.productividad' && permisos.surtido?.productividad === undefined) {
-      const inherited = normalizeLevel(permisos.surtido?.registros)
-      return ['crear', 'actualizar', 'eliminar'].includes(inherited) ? 'ver' : inherited
+      return normalizeLevel(permisos.surtido?.registros)
     }
     if (parts.length === 2) return normalizeLevel(permisos[parts[0]]?.[parts[1]])
     return normalizeLevel(permisos[parts[0]])
