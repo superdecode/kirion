@@ -195,11 +195,30 @@ router.put('/dia', ...base, edit, async (req, res) => {
   } catch (err) { serverError(res, 'dia.put', err) }
 })
 
-// ── Bono semanal (lunes a sabado) ─────────────────────────────────────────────
+// ── Bono (por defecto la semana lunes a sabado; se puede elegir fecha inicial y final) ────────
+/** Suma los bonos semanales de cada surtidor: el candado y el tope aplican por semana, no por el rango completo. */
+function bonoForPerson(days, settings) {
+  const weeks = new Map()
+  for (const d of days) weeks.set(weekStartOf(d.fecha), [...(weeks.get(weekStartOf(d.fecha)) ?? []), d])
+  const parts = [...weeks.values()].map((w) => weeklyBono(w, settings))
+  const sum = (k) => Math.round(parts.reduce((t, p) => t + p[k], 0) * 100) / 100
+  const all = days.filter((d) => !['Falta injustificada', 'Falta justificada', 'Descanso'].includes(d.asistencia))
+  const estatus = parts.find((p) => p.estatus === 'paga')?.estatus ?? parts[0]?.estatus ?? 'sin_captura'
+  return {
+    estatus, bono: sum('bono'), productividad: sum('productividad'), compromiso: sum('compromiso'), faltas: sum('faltas'),
+    dias_trabajados: sum('dias_trabajados'), semanas: parts.length,
+    ps_promedio: all.length > 0 ? Math.round((all.reduce((t, d) => t + d.ps / d.factor, 0) / all.length) * 1000) / 1000 : 0,
+  }
+}
+
 router.get('/bono', ...base, view, async (req, res) => {
-  const date = isDateKey(req.query.date) ? req.query.date : getToday(safeTz(req.fullUser?.zona_horaria))
-  const from = weekStartOf(date)
-  const to = addDaysToKey(from, 5)
+  const today = getToday(safeTz(req.fullUser?.zona_horaria))
+  const anchor = isDateKey(req.query.date) ? req.query.date : today
+  const hasRange = isDateKey(req.query.from) && isDateKey(req.query.to)
+  const from = hasRange ? req.query.from : weekStartOf(anchor)
+  const to = hasRange ? req.query.to : addDaysToKey(from, 5)
+  if (from > to) return fail(res, 400, 'Rango de fechas invalido')
+  if (addDaysToKey(from, MAX_RANGE_DAYS) < to) return fail(res, 400, `El rango maximo es de ${MAX_RANGE_DAYS} dias`)
   try {
     const settings = await loadSettings(req)
     const rows = await pickerRows(req, from, to)
@@ -211,7 +230,7 @@ router.get('/bono', ...base, view, async (req, res) => {
       byPicker.set(r.picker_key, entry)
     }
     const people = [...byPicker.entries()]
-      .map(([key, e]) => ({ picker_key: key, picker: e.picker, ...weeklyBono(e.days, settings) }))
+      .map(([key, e]) => ({ picker_key: key, picker: e.picker, ...bonoForPerson(e.days, settings) }))
       .sort((a, b) => b.bono - a.bono || a.picker.localeCompare(b.picker))
     res.json({ success: true, data: { from, to, people, total: Math.round(people.reduce((t, p) => t + p.bono, 0) * 100) / 100, paying: people.filter((p) => p.estatus === 'paga').length } })
   } catch (err) { serverError(res, 'bono', err) }

@@ -10,5 +10,5 @@ export const getPickerReport = (from, to) => api.get(`${BASE}/surtidores`, { par
 export const getDay = (fecha) => api.get(`${BASE}/dia`, { params: { fecha } }).then(data)
 export const saveDay = (body) => api.put(`${BASE}/dia`, body).then(data)
 
-export const getBono = (date) => api.get(`${BASE}/bono`, { params: { date } }).then(data)
+export const getBono = (from, to) => api.get(`${BASE}/bono`, { params: { from, to } }).then(data)
 export const getValidatorReport = (from, to) => api.get(`${BASE}/validadores`, { params: { from, to } }).then(data)

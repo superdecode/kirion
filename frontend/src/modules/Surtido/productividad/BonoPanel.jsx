@@ -5,15 +5,17 @@ import { TH, TD, EmptyRow, dmy, num, chipCls } from './ui'
 const ESTATUS_CLS = { paga: 'bg-success-100 text-success-700', no_participa: 'bg-warm-100 text-warm-500', sin_captura: 'bg-warm-100 text-warm-500' }
 
 /** Bono semanal estimado (lunes a sabado) con las reglas del Excel: candado por promedio, faltas y tope. */
-export default function BonoPanel({ bono, onShift }) {
+export default function BonoPanel({ range, onChange, onShift, bono }) {
   const { t } = useI18nStore()
   const people = bono?.people ?? []
   return (
     <div className="card overflow-hidden">
       <div className="flex flex-wrap items-center gap-2 border-b border-warm-100 px-4 py-3">
         <button type="button" className={chipCls(false)} aria-label={t('sprod.prevWeek')} onClick={() => onShift(-7)}><ChevronLeft size={14} /></button>
-        <span className="text-xs font-semibold text-warm-700">{bono ? `${dmy(bono.from)} - ${dmy(bono.to)}` : '—'}</span>
         <button type="button" className={chipCls(false)} aria-label={t('sprod.nextWeek')} onClick={() => onShift(7)}><ChevronRight size={14} /></button>
+        <input type="date" className="rounded-lg border border-warm-200 px-2.5 py-1.5 text-xs outline-none focus:border-primary-400" value={range.from} max={range.to} aria-label={t('sprod.from')} onChange={(e) => e.target.value && onChange({ ...range, from: e.target.value })} />
+        <span className="text-xs text-warm-300">→</span>
+        <input type="date" className="rounded-lg border border-warm-200 px-2.5 py-1.5 text-xs outline-none focus:border-primary-400" value={range.to} min={range.from} aria-label={t('sprod.to')} onChange={(e) => e.target.value && onChange({ ...range, to: e.target.value })} />
         <div className="ml-auto flex gap-4 text-xs text-warm-500">
           <span>{t('sprod.bono.pagar')}: <b className="text-warm-800">${num(bono?.total ?? 0, 2)}</b></span>
           <span>{t('sprod.bono.conBono')}: <b className="text-warm-800">{bono?.paying ?? 0}</b></span>

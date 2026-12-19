@@ -42,9 +42,11 @@ export default function SurtidoProductividad() {
 
   const surt = useQuery({ queryKey: ['sprod-surt', range.from, range.to], queryFn: () => getPickerReport(range.from, range.to), staleTime: 15 * 1000 })
   const val = useQuery({ queryKey: ['sprod-val', range.from, range.to], queryFn: () => getValidatorReport(range.from, range.to), staleTime: 60 * 1000, retry: 0, enabled: tab !== 'bono' })
-  const [bonoDate, setBonoDate] = useState(null)
-  const bonoDay = bonoDate ?? range.to
-  const bonoQuery = useQuery({ queryKey: ['sprod-bono', weekStart(bonoDay)], queryFn: () => getBono(bonoDay), staleTime: 15 * 1000, enabled: tab === 'bono' })
+  // Bono: por defecto la semana (lunes a sabado) del rango; se puede cambiar la fecha inicial y final.
+  const [bonoRange, setBonoRange] = useState(null)
+  const bonoFrom = bonoRange?.from ?? weekStart(range.to)
+  const bonoTo = bonoRange?.to ?? addDaysKey(weekStart(range.to), 5)
+  const bonoQuery = useQuery({ queryKey: ['sprod-bono', bonoFrom, bonoTo], queryFn: () => getBono(bonoFrom, bonoTo), staleTime: 15 * 1000, enabled: tab === 'bono' })
 
   const pickers = surt.data?.data
   const validators = val.data?.data
@@ -105,7 +107,7 @@ export default function SurtidoProductividad() {
           {tab === 'resumen' && <ResumenPanel pickers={pickers} validators={validators} />}
           {tab === 'surtidores' && <SurtidoresPanel report={pickers} canEdit={canEdit} onEdit={setCapture} />}
           {tab === 'validadores' && <ValidadoresPanel report={validators} />}
-          {tab === 'bono' && <BonoPanel bono={bonoQuery.data?.data} onShift={(d) => setBonoDate(addDaysKey(bonoDay, d))} />}
+          {tab === 'bono' && <BonoPanel bono={bonoQuery.data?.data} range={{ from: bonoFrom, to: bonoTo }} onChange={setBonoRange} onShift={(d) => setBonoRange({ from: addDaysKey(bonoFrom, d), to: addDaysKey(bonoTo, d) })} />}
           {(surt.isError || val.isError) && <p className="mt-3 text-center text-xs text-danger-600">{t('toast.error')}</p>}
         </div>
       </div>
