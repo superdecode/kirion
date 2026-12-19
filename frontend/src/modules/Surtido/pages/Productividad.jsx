@@ -121,7 +121,7 @@ export default function SurtidoProductividad() {
           {tab === 'resumen' && <ResumenPanel pickers={pickers} validators={validators} />}
           {tab === 'surtidores' && (
             <div className="space-y-4">
-              <DiasPanel dias={pickers?.dias} from={range.from} to={range.to} />
+              <DiasPanel dias={pickers?.dias} from={range.from} to={range.to} canEdit={canEdit} onEdit={setCapture} />
               <SurtidoresPanel report={pickers} canEdit={canEdit} onEdit={setCapture} />
             </div>
           )}

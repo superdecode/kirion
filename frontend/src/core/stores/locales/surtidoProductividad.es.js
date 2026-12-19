@@ -1,10 +1,14 @@
 // Textos de Productividad de Surtido. Se mezclan en es.js.
 export default {
+  'sprod.dias.editado': 'Última edición',
+  'sprod.captura.editadoMeta': 'Meta editada por',
+  'sprod.captura.sinMeta': 'Este día no tiene meta registrada',
+  'sprod.captura.quitarMeta': 'Quitar meta',
+  'sprod.captura.note': 'Se puede corregir cualquier día: cambia los datos y guarda. Quitar la meta la borra; asistencia y errores en valores normales (Asistió, 0, sin observación) borran ese registro. La meta del día es el total del equipo; OBC y cajas surtidas salen de la asignación.',
   'sprod.captura.metaObc': 'Meta del día: OBC del equipo',
   'sprod.captura.metaCajas': 'Meta del día: cajas del equipo',
   'sprod.captura.nota': 'Nota de la meta',
   'sprod.captura.notaEjemplo': 'Ej. Órdenes del 16-17 Diciembre',
-  'sprod.captura.note': 'La meta del día es el total del equipo a completar en el turno. OBC y cajas surtidas salen de la asignación de surtidores a las órdenes; aquí se captura la meta, asistencia y errores.',
   'sprod.metaInfo': 'La meta de cada surtidor es su máximo por turno (Metas); el sábado vale la mitad. La meta del día del equipo se define en Capturar día.',
   'sprod.dias.title': 'Meta del día',
   'sprod.dias.sub': 'Total del equipo contra lo surtido (órdenes asignadas ese día)',

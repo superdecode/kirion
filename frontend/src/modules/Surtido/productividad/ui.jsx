@@ -25,6 +25,14 @@ export function CumplePill({ value, yes, no }) {
   )
 }
 
+/** "Nombre · 18/12 14:05" de quien registro o edito por ultima vez; vacio si no hay dato. */
+export function editedLabel(by, at) {
+  if (!by && !at) return ''
+  const d = at ? new Date(at) : null
+  const when = d && !Number.isNaN(d.getTime()) ? `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : ''
+  return [by, when].filter(Boolean).join(' · ')
+}
+
 export const dmy = (key) => (key ? `${key.slice(8)}/${key.slice(5, 7)}/${key.slice(0, 4)}` : '')
 export const num = (v, d = 0) => (v === null || v === undefined ? '—' : Number(v).toLocaleString('es-MX', { maximumFractionDigits: d }))
 

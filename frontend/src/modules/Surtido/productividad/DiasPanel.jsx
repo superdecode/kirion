@@ -1,13 +1,14 @@
 import { useToastStore } from '../../../core/stores/toastStore'
 import { useI18nStore } from '../../../core/stores/i18nStore'
-import { TH, TD, ExportTableButton, dmy, num } from './ui'
+import { Pencil } from 'lucide-react'
+import { TH, TD, ExportTableButton, dmy, num, editedLabel } from './ui'
 import { downloadTable, diasExportRows } from './utils'
 
 const TIPO_CLS = { normal: 'bg-success-100 text-success-700', requiere_te: 'bg-warning-100 text-warning-700', sin_personal: 'bg-danger-100 text-danger-700', sin_meta: 'bg-warm-100 text-warm-500' }
 const pct = (v) => (v === null || v === undefined ? '—' : `${Math.round(v * 100)}%`)
 
 /** Meta del dia (total del equipo) contra lo surtido: avance, tipo de dia (normal o requiere horas extra) y nota. */
-export default function DiasPanel({ dias, from, to }) {
+export default function DiasPanel({ dias, from, to, canEdit, onEdit }) {
   const { t } = useI18nStore()
   if (!dias || dias.length === 0) return null
   const exportTable = () => downloadTable(diasExportRows(dias, t), t('sprod.dias.title'), `metas-dia_${from}_${to}.xlsx`)
@@ -28,7 +29,7 @@ export default function DiasPanel({ dias, from, to }) {
               <th className={`${TH} text-right`}>{t('sprod.dias.realObc')}</th><th className={`${TH} text-right`}>{t('sprod.dias.realCajas')}</th>
               <th className={`${TH} text-right`}>{t('sprod.dias.avance')}</th><th className={`${TH} text-right`}>{t('sprod.dias.presentes')}</th>
               <th className={`${TH} text-right`}>{t('sprod.dias.indice')}</th><th className={TH}>{t('sprod.dias.tipo')}</th>
-              <th className={TH}>{t('sprod.dias.completa')}</th><th className={TH}>{t('sprod.col.obs')}</th>
+              <th className={TH}>{t('sprod.dias.completa')}</th><th className={TH}>{t('sprod.col.obs')}</th><th className={TH}>{t('sprod.dias.editado')}</th>{canEdit && <th className={TH} />}
             </tr>
           </thead>
           <tbody className="divide-y divide-warm-50">
@@ -46,6 +47,8 @@ export default function DiasPanel({ dias, from, to }) {
                 <td className={TD}>{d.completa === null ? <span className="text-warm-300">—</span> : (
                   <span className={`inline-block rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${d.completa ? 'bg-success-100 text-success-700' : 'bg-danger-100 text-danger-700'}`}>{t(d.completa ? 'sprod.si' : 'sprod.no')}</span>)}</td>
                 <td className={`${TD} max-w-[260px] truncate text-warm-500`} title={d.nota ?? ''}>{d.nota ?? ''}</td>
+                <td className={`${TD} whitespace-nowrap text-[11px] text-warm-400`}>{editedLabel(d.editado_por, d.editado_en)}</td>
+                {canEdit && <td className={TD}><button type="button" aria-label={t('sprod.edit')} title={t('sprod.edit')} className="rounded-md p-1 text-warm-300 hover:text-primary-600" onClick={() => onEdit(d.fecha)}><Pencil size={13} /></button></td>}
               </tr>
             ))}
           </tbody>

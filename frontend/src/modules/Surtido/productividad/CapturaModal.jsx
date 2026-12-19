@@ -5,7 +5,7 @@ import { useI18nStore } from '../../../core/stores/i18nStore'
 import { useToastStore } from '../../../core/stores/toastStore'
 import { getDay, saveDay } from './service'
 import { ASISTENCIA } from './utils'
-import { INPUT, TH, TD, Field, num } from './ui'
+import { INPUT, TH, TD, Field, num, editedLabel } from './ui'
 
 /**
  * Captura del dia, minima: meta del dia, y asistencia y errores por surtidor.
@@ -45,7 +45,7 @@ export default function CapturaModal({ date: initialDate, onClose }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-label={t('sprod.captura.title')}>
-      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col rounded-2xl bg-white shadow-2xl">
+      <div className="flex max-h-[90vh] w-full max-w-4xl flex-col rounded-2xl bg-white shadow-2xl">
         <div className="flex items-center gap-3 border-b border-warm-100 px-5 py-3">
           <h2 className="text-sm font-bold text-warm-800">{t('sprod.captura.title')}</h2>
           <input type="date" className="rounded-lg border border-warm-200 px-2.5 py-1.5 text-xs" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label={t('sprod.col.fecha')} />
@@ -59,6 +59,12 @@ export default function CapturaModal({ date: initialDate, onClose }) {
           <Field label={t('sprod.captura.metaCajas')} hint={d?.ultima_meta ? t('sprod.captura.ultima').replace('{n}', d.ultima_meta.meta_cajas) : null}>
             <input type="number" min="1" step="1" className={INPUT} value={meta.cajas} onChange={(e) => setMeta({ ...meta, cajas: e.target.value })} />
           </Field>
+          <div className="col-span-2 sm:col-span-4 flex items-center gap-3 text-[11px] text-warm-400">
+            <span>{d?.meta_editado_por || d?.meta_editado_en ? `${t('sprod.captura.editadoMeta')}: ${editedLabel(d.meta_editado_por, d.meta_editado_en)}` : t('sprod.captura.sinMeta')}</span>
+            {(meta.obc !== '' || meta.cajas !== '' || meta.nota !== '') && (
+              <button type="button" className="font-semibold text-danger-600 hover:underline" onClick={() => setMeta({ obc: '', cajas: '', nota: '' })}>{t('sprod.captura.quitarMeta')}</button>
+            )}
+          </div>
           <div className="col-span-2">
             <Field label={t('sprod.captura.nota')}>
               <input className={INPUT} maxLength={500} placeholder={t('sprod.captura.notaEjemplo')} value={meta.nota} onChange={(e) => setMeta({ ...meta, nota: e.target.value })} />
@@ -71,7 +77,7 @@ export default function CapturaModal({ date: initialDate, onClose }) {
             <table className="w-full text-xs">
               <thead className="sticky top-0 bg-warm-50"><tr>
                 <th className={TH}>{t('sprod.col.surtidor')}</th><th className={`${TH} text-right`}>OBC</th><th className={`${TH} text-right`}>{t('sprod.col.cajas')}</th>
-                <th className={TH}>{t('sprod.col.asistencia')}</th><th className={TH}>{t('sprod.col.errores')}</th><th className={TH}>{t('sprod.col.obs')}</th>
+                <th className={TH}>{t('sprod.col.asistencia')}</th><th className={TH}>{t('sprod.col.errores')}</th><th className={TH}>{t('sprod.col.obs')}</th><th className={TH}>{t('sprod.dias.editado')}</th>
               </tr></thead>
               <tbody className="divide-y divide-warm-50">
                 {rows.map((r, i) => (
@@ -82,6 +88,7 @@ export default function CapturaModal({ date: initialDate, onClose }) {
                     <td className={TD}><select className={INPUT} aria-label={`${r.nombre} ${t('sprod.col.asistencia')}`} value={r.asistencia} onChange={(e) => set(i, 'asistencia', e.target.value)}>{ASISTENCIA.map((a) => <option key={a}>{a}</option>)}</select></td>
                     <td className={TD}><input type="number" min="0" step="1" className={`${INPUT} w-16`} aria-label={`${r.nombre} ${t('sprod.col.errores')}`} value={r.errores} onChange={(e) => set(i, 'errores', e.target.value)} /></td>
                     <td className={TD}><input className={`${INPUT} min-w-[120px]`} maxLength={500} aria-label={`${r.nombre} ${t('sprod.col.obs')}`} value={r.observaciones} onChange={(e) => set(i, 'observaciones', e.target.value)} /></td>
+                    <td className={`${TD} whitespace-nowrap text-[11px] text-warm-400`}>{editedLabel(r.editado_por, r.editado_en)}</td>
                   </tr>
                 ))}
               </tbody>

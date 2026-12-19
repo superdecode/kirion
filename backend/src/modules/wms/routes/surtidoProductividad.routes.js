@@ -86,7 +86,8 @@ async function systemRows(req, from, to, tz) {
 
 async function manualRows(req, from, to) {
   const { rows } = await req.tQuery(
-    `SELECT surtidor_key, surtidor_nombre, to_char(fecha, 'YYYY-MM-DD') AS fecha, errores, asistencia, observaciones
+    `SELECT surtidor_key, surtidor_nombre, to_char(fecha, 'YYYY-MM-DD') AS fecha, errores, asistencia, observaciones,
+            updated_by, updated_at
        FROM prod_picker_daily WHERE tenant_id = $1 AND fecha BETWEEN $2 AND $3`, [req.tenantId, from, to])
   return rows
 }
@@ -96,7 +97,7 @@ const MISSING_COLUMN = '42703'
 
 async function goalRows(req, from, to) {
   const params = [req.tenantId, from, to]
-  const sql = (nota) => `SELECT to_char(fecha, 'YYYY-MM-DD') AS fecha, meta_obc, meta_cajas, ${nota} AS nota FROM prod_day_goals
+  const sql = (nota) => `SELECT to_char(fecha, 'YYYY-MM-DD') AS fecha, meta_obc, meta_cajas, ${nota} AS nota, updated_by, updated_at FROM prod_day_goals
       WHERE tenant_id = $1 AND fecha BETWEEN $2 AND $3`
   let rows
   try {
@@ -117,7 +118,7 @@ async function pickerRows(req, from, to) {
   for (const m of manual) {
     const k = `${m.fecha}|${m.surtidor_key}`
     const base = merged.get(k) ?? { fecha: m.fecha, picker: displayName(m.surtidor_nombre), obc: 0, cajas: 0 }
-    merged.set(k, { ...base, errores: m.errores, asistencia: m.asistencia, observaciones: m.observaciones })
+    merged.set(k, { ...base, errores: m.errores, asistencia: m.asistencia, observaciones: m.observaciones, editado_por: m.updated_by, editado_en: m.updated_at })
   }
   const rows = [...merged.values()]
     .map((r) => ({ ...r, id: `${r.fecha}|${keyOf(r.picker)}`, picker_key: keyOf(r.picker) }))
@@ -138,7 +139,7 @@ function dayList(rows, goals, settings) {
   return [...dates].sort().map((fecha) => {
     const g = goals.get(fecha)
     const d = byDay.get(fecha) ?? { obc: 0, cajas: 0, presentes: 0 }
-    return dayStatus({ fecha, meta_obc: g?.meta_obc, meta_cajas: g?.meta_cajas, nota: g?.nota ?? null, ...d }, settings)
+    return { ...dayStatus({ fecha, meta_obc: g?.meta_obc, meta_cajas: g?.meta_cajas, nota: g?.nota ?? null, ...d }, settings), editado_por: g?.updated_by ?? null, editado_en: g?.updated_at ?? null }
   })
 }
 
@@ -168,8 +169,10 @@ router.get('/dia', ...base, view, async (req, res) => {
     res.json({ success: true, data: {
       fecha, ultima_meta: last[0] ?? null,
       meta_obc: goal?.meta_obc ?? null, meta_cajas: goal?.meta_cajas ?? null, nota: goal?.nota ?? '',
+      meta_editado_por: goal?.updated_by ?? null, meta_editado_en: goal?.updated_at ?? null,
       rows: [...rows, ...extra].sort((a, b) => a.picker.localeCompare(b.picker)).map((r) => ({
         nombre: r.picker, obc: r.obc, cajas: r.cajas, errores: r.errores, asistencia: r.asistencia, observaciones: r.observaciones ?? '',
+        editado_por: r.editado_por ?? null, editado_en: r.editado_en ?? null,
       })),
     } })
   } catch (err) { serverError(res, 'dia.get', err) }

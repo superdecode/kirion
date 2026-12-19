@@ -1,10 +1,14 @@
 // Productividad de Surtido的中文文本。合并到 zh.js。
 export default {
+  'sprod.dias.editado': '最后编辑',
+  'sprod.captura.editadoMeta': '目标编辑者',
+  'sprod.captura.sinMeta': '当天未设置目标',
+  'sprod.captura.quitarMeta': '清除目标',
+  'sprod.captura.note': '可更正任何一天：修改数据后保存。清除目标会将其删除；出勤和错误恢复默认值（出勤、0、无备注）会删除该记录。当日目标为团队总量；OBC和箱数来自分配。',
   'sprod.captura.metaObc': '当日目标：团队OBC',
   'sprod.captura.metaCajas': '当日目标：团队箱数',
   'sprod.captura.nota': '目标备注',
   'sprod.captura.notaEjemplo': '例：12月16-17日订单',
-  'sprod.captura.note': '当日目标是团队在班次内需完成的总量。已拣OBC和箱数来自订单的拣货员分配；此处录入目标、出勤和错误。',
   'sprod.metaInfo': '每位拣货员的目标是其每班上限（见“目标”）；周六按一半计算。团队当日目标在“录入当日”中设置。',
   'sprod.dias.title': '当日目标',
   'sprod.dias.sub': '团队目标与实际拣货（当日分配的订单）',
