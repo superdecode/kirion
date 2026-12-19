@@ -1,10 +1,15 @@
 import { describe, it, expect } from 'vitest'
-import { aggregateByPerson, dailySeries, semaforoCounts, metaPsOf, pisoPsOf, pickerExportRows, validatorExportRows } from './utils'
+import { weekStartOn, aggregateByPerson, dailySeries, semaforoCounts, metaPsOf, pisoPsOf, pickerExportRows, validatorExportRows } from './utils'
 
 const t = (k) => k
 const S = { meta_obc: 23, meta_cajas: 400, piso_obc: 18, piso_cajas: 320, peso_obc: 2.25, peso_caja: 0.12 }
 
 describe('productividad utils', () => {
+  it('week of the bono starts on the configured day (saturday to friday by default)', () => {
+    expect(weekStartOn('2026-12-18', 6)).toBe('2026-12-12')
+    expect(weekStartOn('2026-12-19', 6)).toBe('2026-12-19')
+    expect(weekStartOn('2026-12-19', 1)).toBe('2026-12-14')
+  })
   it('meta and piso PS are rounded like the workbook', () => {
     expect(metaPsOf(S)).toBe(100)
     expect(pisoPsOf(S)).toBe(79)

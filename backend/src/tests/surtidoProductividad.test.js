@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  DEFAULT_SETTINGS, normalizeSettings, metaPs, pisoPs, dayFactor, scorePickerDay, rankBy,
+  DEFAULT_SETTINGS, normalizeSettings, weekStartOn, addDays, metaPs, pisoPs, dayFactor, scorePickerDay, rankBy,
   buildPickerReport, buildValidatorReport, weeklyBono,
 } from '../modules/wms/utils/surtidoProductividad.js'
 
@@ -98,6 +98,21 @@ describe('weeklyBono', () => {
     expect(weeklyBono([sat], S).ps_promedio).toBe(90)
     expect(weeklyBono([day('2026-12-14', 100, { piso_ps: 79 })], S).compromiso).toBe(10)
     expect(weeklyBono([day('2026-12-14', 50, { piso_ps: 79 })], S).compromiso).toBe(0)
+  })
+})
+
+describe('semana de bono', () => {
+  it('runs saturday to friday by default and moves with the configured start day', () => {
+    expect(S.semana_inicio).toBe(6)
+    expect(weekStartOn('2026-12-18', 6)).toBe('2026-12-12') // viernes -> sabado anterior
+    expect(weekStartOn('2026-12-19', 6)).toBe('2026-12-19') // el sabado abre semana
+    expect(weekStartOn('2026-12-19', 1)).toBe('2026-12-14') // lunes
+    expect(addDays('2026-12-19', 6)).toBe('2026-12-25')
+  })
+  it('keeps the start day an integer from 0 to 6', () => {
+    expect(normalizeSettings({ semana_inicio: 3 }).semana_inicio).toBe(3)
+    expect(normalizeSettings({ semana_inicio: 9 }).semana_inicio).toBe(6)
+    expect(normalizeSettings({ semana_inicio: 1.5 }).semana_inicio).toBe(6)
   })
 })
 

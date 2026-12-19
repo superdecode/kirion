@@ -1,6 +1,8 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useI18nStore } from '../../../core/stores/i18nStore'
-import { TH, TD, EmptyRow, dmy, num, chipCls } from './ui'
+import { useToastStore } from '../../../core/stores/toastStore'
+import { TH, TD, EmptyRow, ExportTableButton, dmy, num, chipCls } from './ui'
+import { downloadTable, bonoExportRows } from './utils'
 
 const ESTATUS_CLS = { paga: 'bg-success-100 text-success-700', no_participa: 'bg-warm-100 text-warm-500', sin_captura: 'bg-warm-100 text-warm-500' }
 
@@ -8,6 +10,8 @@ const ESTATUS_CLS = { paga: 'bg-success-100 text-success-700', no_participa: 'bg
 export default function BonoPanel({ range, onChange, onShift, bono }) {
   const { t } = useI18nStore()
   const people = bono?.people ?? []
+  const exportTable = () => downloadTable(bonoExportRows(bono, t), t('sprod.tab.bono'), `bono_${bono.from}_${bono.to}.xlsx`)
+    .catch(() => useToastStore.getState().error(t('toast.error')))
   return (
     <div className="card overflow-hidden">
       <div className="flex flex-wrap items-center gap-2 border-b border-warm-100 px-4 py-3">
@@ -16,7 +20,8 @@ export default function BonoPanel({ range, onChange, onShift, bono }) {
         <input type="date" className="rounded-lg border border-warm-200 px-2.5 py-1.5 text-xs outline-none focus:border-primary-400" value={range.from} max={range.to} aria-label={t('sprod.from')} onChange={(e) => e.target.value && onChange({ ...range, from: e.target.value })} />
         <span className="text-xs text-warm-300">→</span>
         <input type="date" className="rounded-lg border border-warm-200 px-2.5 py-1.5 text-xs outline-none focus:border-primary-400" value={range.to} min={range.from} aria-label={t('sprod.to')} onChange={(e) => e.target.value && onChange({ ...range, to: e.target.value })} />
-        <div className="ml-auto flex gap-4 text-xs text-warm-500">
+        <div className="ml-auto flex items-center gap-4 text-xs text-warm-500">
+          <ExportTableButton label={t('sprod.exportTable')} disabled={people.length === 0} onExport={exportTable} />
           <span>{t('sprod.bono.pagar')}: <b className="text-warm-800">${num(bono?.total ?? 0, 2)}</b></span>
           <span>{t('sprod.bono.conBono')}: <b className="text-warm-800">{bono?.paying ?? 0}</b></span>
         </div>

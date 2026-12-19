@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react'
 import { Pencil, Search } from 'lucide-react'
 import { useI18nStore } from '../../../core/stores/i18nStore'
-import { TH, TD, SemaforoDot, CumplePill, EmptyRow, dmy, num } from './ui'
+import { useToastStore } from '../../../core/stores/toastStore'
+import { TH, TD, SemaforoDot, CumplePill, EmptyRow, ExportTableButton, dmy, num } from './ui'
+import { downloadTable, pickerExportRows, sumRows } from './utils'
 
 /** Reporte diario de surtidores (OBC, cajas, PS, meta, cumple, semaforo, ranking, cajas por hora). */
 export default function SurtidoresPanel({ report, canEdit, onEdit }) {
@@ -11,6 +13,8 @@ export default function SurtidoresPanel({ report, canEdit, onEdit }) {
   const rows = useMemo(() => (report?.rows ?? []).filter((r) => !q || r.picker.toLowerCase().includes(q)), [report, q])
   const totals = report?.totals ?? { obc: 0, cajas: 0, errores: 0, ps: 0 }
   const missing = (report?.rows ?? []).length === 0
+  const exportTable = () => downloadTable(pickerExportRows({ rows, totals: q ? sumRows(rows) : totals }, t), t('sprod.tab.surtidores'), `surtidores_${report.from}_${report.to}.xlsx`)
+    .catch(() => useToastStore.getState().error(t('toast.error')))
 
   return (
     <div className="card overflow-hidden">
@@ -20,6 +24,7 @@ export default function SurtidoresPanel({ report, canEdit, onEdit }) {
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3 w-3 -translate-y-1/2 text-warm-300" />
           <input type="search" className="input-field w-full !py-1.5 pl-7 text-xs" placeholder={t('sprod.search')} aria-label={t('sprod.search')} value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>
+        <ExportTableButton label={t('sprod.exportTable')} disabled={missing || rows.length === 0} onExport={exportTable} />
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-xs">

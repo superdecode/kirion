@@ -2,9 +2,9 @@ import { Router } from 'express'
 import { authenticateToken, loadFullUser } from '../../../shared/middleware/auth.js'
 import { requirePermission } from '../../../shared/middleware/permissions.js'
 import { getToday, safeTz } from '../../../shared/utils/dateUtils.js'
-import { isDateKey, addDaysToKey, weekStartOf } from '../utils/valorAnadidoReports.js'
+import { isDateKey, addDaysToKey } from '../utils/valorAnadidoReports.js'
 import {
-  DEFAULT_SETTINGS, normalizeSettings, scorePickerDay, buildPickerReport, buildValidatorReport, weeklyBono, metaPs, pisoPs,
+  DEFAULT_SETTINGS, normalizeSettings, weekStartOn, addDays, scorePickerDay, buildPickerReport, buildValidatorReport, weeklyBono, metaPs, pisoPs,
 } from '../utils/surtidoProductividad.js'
 import { toTitleCase } from '../../../shared/utils/nameCase.js'
 
@@ -195,11 +195,14 @@ router.put('/dia', ...base, edit, async (req, res) => {
   } catch (err) { serverError(res, 'dia.put', err) }
 })
 
-// ── Bono (por defecto la semana lunes a sabado; se puede elegir fecha inicial y final) ────────
+// ── Bono (por defecto la semana de bono, sabado a viernes; se puede elegir fecha inicial y final) ────────
 /** Suma los bonos semanales de cada surtidor: el candado y el tope aplican por semana, no por el rango completo. */
 function bonoForPerson(days, settings) {
   const weeks = new Map()
-  for (const d of days) weeks.set(weekStartOf(d.fecha), [...(weeks.get(weekStartOf(d.fecha)) ?? []), d])
+  for (const d of days) {
+    const start = weekStartOn(d.fecha, settings.semana_inicio)
+    weeks.set(start, [...(weeks.get(start) ?? []), d])
+  }
   const parts = [...weeks.values()].map((w) => weeklyBono(w, settings))
   const sum = (k) => Math.round(parts.reduce((t, p) => t + p[k], 0) * 100) / 100
   const all = days.filter((d) => !['Falta injustificada', 'Falta justificada', 'Descanso'].includes(d.asistencia))
@@ -215,12 +218,13 @@ router.get('/bono', ...base, view, async (req, res) => {
   const today = getToday(safeTz(req.fullUser?.zona_horaria))
   const anchor = isDateKey(req.query.date) ? req.query.date : today
   const hasRange = isDateKey(req.query.from) && isDateKey(req.query.to)
-  const from = hasRange ? req.query.from : weekStartOf(anchor)
-  const to = hasRange ? req.query.to : addDaysToKey(from, 5)
-  if (from > to) return fail(res, 400, 'Rango de fechas invalido')
-  if (addDaysToKey(from, MAX_RANGE_DAYS) < to) return fail(res, 400, `El rango maximo es de ${MAX_RANGE_DAYS} dias`)
   try {
     const settings = await loadSettings(req)
+    // Sin rango: la semana de bono completa (por defecto sabado a viernes) que contiene la fecha.
+    const from = hasRange ? req.query.from : weekStartOn(anchor, settings.semana_inicio)
+    const to = hasRange ? req.query.to : addDays(from, 6)
+    if (from > to) return fail(res, 400, 'Rango de fechas invalido')
+    if (addDaysToKey(from, MAX_RANGE_DAYS) < to) return fail(res, 400, `El rango maximo es de ${MAX_RANGE_DAYS} dias`)
     const rows = await pickerRows(req, from, to)
     const byPicker = new Map()
     for (const r of rows) {

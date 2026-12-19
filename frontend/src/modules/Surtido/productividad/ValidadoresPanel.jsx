@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react'
 import { Search } from 'lucide-react'
 import { useI18nStore } from '../../../core/stores/i18nStore'
-import { TH, TD, CumplePill, EmptyRow, dmy, num } from './ui'
+import { useToastStore } from '../../../core/stores/toastStore'
+import { TH, TD, CumplePill, EmptyRow, ExportTableButton, dmy, num } from './ui'
+import { downloadTable, validatorExportRows, sumRows } from './utils'
 
 /** Indicador diario de validadores, calculado con lo que ya registra el sistema al validar. */
 export default function ValidadoresPanel({ report }) {
@@ -12,6 +14,8 @@ export default function ValidadoresPanel({ report }) {
   const totals = report?.totals ?? { obc: 0, cajas: 0, errores: 0 }
   const meta = report?.settings?.val_meta_cajas
   const missing = (report?.rows ?? []).length === 0
+  const exportTable = () => downloadTable(validatorExportRows({ rows, totals: q ? sumRows(rows) : totals }, meta ?? '', t), t('sprod.tab.validadores'), `validadores_${report.from}_${report.to}.xlsx`)
+    .catch(() => useToastStore.getState().error(t('toast.error')))
 
   return (
     <div className="card overflow-hidden">
@@ -21,6 +25,7 @@ export default function ValidadoresPanel({ report }) {
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3 w-3 -translate-y-1/2 text-warm-300" />
           <input type="search" className="input-field w-full !py-1.5 pl-7 text-xs" placeholder={t('sprod.search')} aria-label={t('sprod.search')} value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>
+        <ExportTableButton label={t('sprod.exportTable')} disabled={missing || rows.length === 0} onExport={exportTable} />
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-xs">

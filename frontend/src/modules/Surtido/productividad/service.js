@@ -10,5 +10,6 @@ export const getPickerReport = (from, to) => api.get(`${BASE}/surtidores`, { par
 export const getDay = (fecha) => api.get(`${BASE}/dia`, { params: { fecha } }).then(data)
 export const saveDay = (body) => api.put(`${BASE}/dia`, body).then(data)
 
-export const getBono = (from, to) => api.get(`${BASE}/bono`, { params: { from, to } }).then(data)
+// Con from y to se pide ese rango; sin ellos, la semana de bono que contiene `date`.
+export const getBono = (from, to, date) => api.get(`${BASE}/bono`, { params: from && to ? { from, to } : { date } }).then(data)
 export const getValidatorReport = (from, to) => api.get(`${BASE}/validadores`, { params: { from, to } }).then(data)

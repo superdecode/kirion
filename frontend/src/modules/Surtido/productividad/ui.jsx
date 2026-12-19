@@ -1,3 +1,4 @@
+import { Download } from 'lucide-react'
 import { SEMAFORO_COLOR } from './utils'
 
 export const TH = 'table-header !px-3 !py-2 !text-[11px]'
@@ -38,5 +39,15 @@ export function Field({ label, children, hint }) {
       {children}
       {hint && <span className="mt-0.5 block text-[10px] text-warm-400">{hint}</span>}
     </label>
+  )
+}
+
+/** Boton discreto para exportar solo la tabla que lo contiene. */
+export function ExportTableButton({ label, disabled, onExport }) {
+  return (
+    <button type="button" disabled={disabled} onClick={onExport} title={label} aria-label={label}
+      className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-warm-400 transition-colors hover:bg-warm-100 hover:text-warm-700 disabled:cursor-not-allowed disabled:opacity-40">
+      <Download size={12} /> {label}
+    </button>
   )
 }

@@ -2,6 +2,13 @@ import { addDaysKey, weekStart, weekEnd, shortDay } from '../../ValorAnadido/uti
 
 export { addDaysKey, weekStart, weekEnd, shortDay }
 
+/** Primer dia de la semana de bono (0 domingo ... 6 sabado) que contiene la fecha. Igual que el servidor. */
+export function weekStartOn(dateKey, startDow) {
+  const [y, m, d] = dateKey.split('-').map(Number)
+  const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay()
+  return addDaysKey(dateKey, -((dow - startDow + 7) % 7))
+}
+
 export const SEMAFORO_COLOR = { verde: '#22c55e', amarillo: '#f59e0b', rojo: '#ef4444', sin_meta: '#a8a29e' }
 export const ASISTENCIA = ['Asistió', 'Falta injustificada', 'Falta justificada', 'Descanso']
 
@@ -74,4 +81,20 @@ export function bonoExportRows(bono, t) {
   const head = [t('sprod.col.surtidor'), t('sprod.bono.bono'), t('sprod.col.estatus'), t('sprod.bono.psPromedio'), t('sprod.bono.productividad'), t('sprod.bono.compromiso'), t('sprod.bono.dias'), t('sprod.bono.faltas')]
   const body = bono.people.map((p) => [p.picker, p.bono, t(`sprod.estatus.${p.estatus}`), p.ps_promedio, p.productividad, p.compromiso, p.dias_trabajados, p.faltas])
   return [[`${dmy(bono.from)} - ${dmy(bono.to)}`], head, ...body, [], [t('sprod.total'), bono.total]]
+}
+
+/** Totales de las filas visibles (para exportar la tabla tal como se ve, con buscador aplicado). */
+export function sumRows(rows) {
+  return rows.reduce((t, r) => ({
+    obc: t.obc + (Number(r.obc) || 0), cajas: t.cajas + (Number(r.cajas) || 0),
+    errores: t.errores + (Number(r.errores) || 0), ps: Math.round((t.ps + (Number(r.ps) || 0)) * 100) / 100,
+  }), { obc: 0, cajas: 0, errores: 0, ps: 0 })
+}
+
+/** Descarga una sola tabla como Excel. `aoa` es una matriz de filas. */
+export async function downloadTable(aoa, sheetName, fileName) {
+  const XLSX = await import('xlsx')
+  const book = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(aoa), String(sheetName).slice(0, 31))
+  XLSX.writeFile(book, fileName)
 }

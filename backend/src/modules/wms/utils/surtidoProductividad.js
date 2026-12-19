@@ -19,6 +19,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   tope_semanal: 1500,      // MXN maximo por surtidor y semana
   horas_turno: 8,          // para cajas por hora
   factor_sabado: 0.5,      // el sabado meta, piso y tope valen este factor
+  semana_inicio: 6,        // dia en que empieza la semana de bono: 0 domingo ... 6 sabado (sabado a viernes)
   val_meta_cajas: 1000,    // meta diaria de validacion: cajas
   val_meta_obc: 0,         // meta diaria de validacion: ordenes (0 = sin meta)
 })
@@ -34,6 +35,8 @@ export function normalizeSettings(input) {
     const n = Number(raw)
     if (Number.isFinite(n) && n >= LIMITS.min && n <= LIMITS.max) out[key] = n
   }
+  // El dia de inicio de semana es un entero de 0 a 6.
+  if (!Number.isInteger(out.semana_inicio) || out.semana_inicio < 0 || out.semana_inicio > 6) out.semana_inicio = DEFAULT_SETTINGS.semana_inicio
   return out
 }
 
@@ -42,6 +45,19 @@ const round = (n, d = 2) => Math.round(n * 10 ** d) / 10 ** d
 // El Excel redondea meta y piso a puntos enteros (23 OBC + 400 cajas = 99.75 -> 100; 18 + 320 = 78.9 -> 79).
 export const metaPs = (s) => Math.round(s.meta_obc * s.peso_obc + s.meta_cajas * s.peso_caja)
 export const pisoPs = (s) => Math.round(s.piso_obc * s.peso_obc + s.piso_cajas * s.peso_caja)
+
+const DAY_MS = 86400000
+const toUtc = (key) => { const [y, m, d] = String(key).split('-').map(Number); return Date.UTC(y, m - 1, d) }
+const toKey = (ms) => new Date(ms).toISOString().slice(0, 10)
+
+/** Primer dia de la semana (0 domingo ... 6 sabado) que contiene la fecha. Con 6 la semana va de sabado a viernes. */
+export function weekStartOn(dateKey, startDow) {
+  const ms = toUtc(dateKey)
+  const dow = new Date(ms).getUTCDay()
+  return toKey(ms - ((dow - startDow + 7) % 7) * DAY_MS)
+}
+
+export const addDays = (dateKey, days) => toKey(toUtc(dateKey) + days * DAY_MS)
 
 /** Sabado (YYYY-MM-DD) cuenta medio dia. */
 export function dayFactor(dateKey, s) {

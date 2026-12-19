@@ -7,10 +7,11 @@ import { getConfig, saveConfig } from './service'
 import { metaPsOf, pisoPsOf } from './utils'
 import { Field, INPUT } from './ui'
 
+const DAYS = [6, 0, 1, 2, 3, 4, 5]
 const GROUPS = [
   ['sprod.cfg.surtido', ['meta_obc', 'meta_cajas', 'piso_obc', 'piso_cajas', 'peso_obc', 'peso_caja', 'desc_error', 'tope_ps', 'horas_turno', 'factor_sabado']],
   ['sprod.cfg.validacion', ['val_meta_cajas', 'val_meta_obc']],
-  ['sprod.cfg.bono', ['pago_ps', 'pago_ps_acel', 'bolsa_cierre', 'candado_semanal', 'tope_semanal']],
+  ['sprod.cfg.bono', ['semana_inicio', 'pago_ps', 'pago_ps_acel', 'bolsa_cierre', 'candado_semanal', 'tope_semanal']],
 ]
 
 /** Metas y reglas de puntos. Solo se abre con permiso de edicion del modulo. */
@@ -45,11 +46,17 @@ export default function MetasModal({ onClose }) {
             <section key={title}>
               <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-warm-500">{t(title)}</h3>
               <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-                {keys.map((k) => (
+                {keys.map((k) => (k === 'semana_inicio' ? (
+                  <Field key={k} label={t('sprod.cfg.semana_inicio')} hint={t('sprod.cfg.semanaNote')}>
+                    <select className={INPUT} value={form[k]} onChange={(e) => setForm({ ...form, [k]: e.target.value })}>
+                      {DAYS.map((d) => <option key={d} value={d}>{t(`sprod.day.${d}`)}</option>)}
+                    </select>
+                  </Field>
+                ) : (
                   <Field key={k} label={t(`sprod.cfg.${k}`)}>
                     <input type="number" min="0" step="any" className={INPUT} value={form[k]} onChange={(e) => setForm({ ...form, [k]: e.target.value })} />
                   </Field>
-                ))}
+                )))}
               </div>
               {title === 'sprod.cfg.surtido' && <p className="mt-2 text-[11px] text-warm-400">{t('sprod.cfg.psNote').replace('{meta}', metaPsOf(nums)).replace('{piso}', pisoPsOf(nums))}</p>}
               {title === 'sprod.cfg.validacion' && <p className="mt-2 text-[11px] text-warm-400">{t('sprod.cfg.valNote')}</p>}
