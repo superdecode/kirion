@@ -205,6 +205,46 @@ export async function getOrdersValidationState(req, obcs) {
 }
 
 /**
+ * Verificacion previa (solo lectura) de un lote contra el servidor: que ordenes se guardarian, cuales ya
+ * se guardaron en un envio anterior y cuales estan validadas por otra via (conflicto). Es lo que la ventana
+ * depuradora muestra antes de confirmar, para no descubrirlo recien con un error.
+ */
+export async function verifyBatch(req, body) {
+  const obcs = [...new Set(body.orders.map(o => String(o.outbound_order_no)))]
+  const previas = await req.tQuery(
+    `SELECT DISTINCT ON (s.outbound_order_no)
+            s.outbound_order_no, s.status, s.total_expected, s.total_scanned, u.nombre_completo AS operator_nombre
+     FROM pick_sessions s LEFT JOIN usuarios u ON u.id = s.operator_id
+     WHERE s.tenant_id = $1 AND s.outbound_order_no = ANY($2)
+     ORDER BY s.outbound_order_no, s.updated_at DESC`,
+    [req.tenantId, obcs]
+  )
+  const eventIds = body.orders.flatMap(o => (o.events || []).map(e => e.client_event_id))
+  const guardados = await req.tQuery(
+    `SELECT e.client_event_id, s.outbound_order_no, s.batch_id
+     FROM pick_events e JOIN pick_sessions s ON s.id = e.session_id AND s.tenant_id = e.tenant_id
+     WHERE e.tenant_id = $1 AND e.client_event_id = ANY($2::text[])`,
+    [req.tenantId, eventIds]
+  )
+  const replays = classifyReplays(body.orders, guardados.rows)
+  const conflictos = findLockedOrders(previas.rows).filter(r => !replays.get(r.outbound_order_no)?.replay)
+  const conflictoSet = new Set(conflictos.map(r => r.outbound_order_no))
+  const yaGuardadas = body.orders.filter(o => replays.get(o.outbound_order_no)?.batchId).map(o => o.outbound_order_no)
+  const yaSet = new Set(yaGuardadas)
+  const porGuardar = body.orders
+    .filter(o => !conflictoSet.has(o.outbound_order_no) && !yaSet.has(o.outbound_order_no))
+    .map(o => ({ outbound_order_no: o.outbound_order_no, boxes: (o.events || []).filter(e => e.scan_result === 'ok').length }))
+  return {
+    por_guardar: porGuardar,
+    ya_guardadas: yaGuardadas,
+    conflictos: conflictos.map(o => ({
+      outbound_order_no: o.outbound_order_no, operator: o.operator_nombre || null,
+      total_scanned: o.total_scanned, total_expected: o.total_expected,
+    })),
+  }
+}
+
+/**
  * Confirma un lote completo en una sola transacción: si algo falla, no queda
  * ni el lote ni una sola sesión a medias, y el borrador local del operador
  * sigue intacto para reintentar.

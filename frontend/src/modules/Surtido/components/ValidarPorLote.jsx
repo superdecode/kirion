@@ -11,7 +11,7 @@ import { useOfflineStore } from '../../../core/stores/offlineStore'
 import { normalizeScanCode } from '../../Shared/Wms/normalizeCode'
 import { refreshSheet, reloadOutboundSheet } from '../../WmsHub/services/googleSheetsService'
 import {
-  getOutboundBatchByDate, commitPickBatch, getOrdersValidationState, reportPickRejection,
+  getOutboundBatchByDate, commitPickBatch, verifyPickBatch, getOrdersValidationState, reportPickRejection,
 } from '../services/surtidoService'
 import { buildLotePool } from '../utils/lotePool'
 import { useLoteDraft } from '../hooks/useLoteDraft'
@@ -245,6 +245,38 @@ export default function ValidarPorLote({ tabId, fecha, isActive, onSessionChange
     lote.cancelDraft()
   }
 
+  function abrirDepuradora(orders) {
+    const lista = orders.map(o => ({ ...o, draftBoxes: lote.boxCounts.get(o.outbound_order_no) || 0 }))
+    setConflicts(lista)
+    setDecisions(Object.fromEntries(lista.map(o => [o.outbound_order_no, 'dejar'])))
+    setConfirmarModal(null)
+  }
+
+  // Con conexion, al abrir la confirmacion se revisa el lote contra el servidor (sin guardar nada): si hay
+  // ordenes ya validadas se abre la depuradora de una vez, en vez de descubrirlo con un error al confirmar.
+  const [verify, setVerify] = useState({ status: 'idle' })
+  useEffect(() => {
+    if (confirmarModal !== 'confirmar') { setVerify({ status: 'idle' }); return undefined }
+    if (isOffline) { setVerify({ status: 'offline' }); return undefined }
+    let cancelled = false
+    setVerify({ status: 'loading' })
+    verifyPickBatch(lote.commitPayload(notes))
+      .then((res) => {
+        if (cancelled) return
+        const data = res?.data ?? {}
+        if ((data.conflictos ?? []).length > 0) {
+          abrirDepuradora(data.conflictos)
+          setVerify({ status: 'idle' })
+          return
+        }
+        setVerify({ status: 'ok', porGuardar: (data.por_guardar ?? []).length, yaGuardadas: (data.ya_guardadas ?? []).length })
+      })
+      .catch(() => { if (!cancelled) setVerify({ status: 'error' }) })
+    return () => { cancelled = true }
+    // Solo al abrir la confirmacion: las notas y el borrador no deben relanzar la verificacion.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [confirmarModal, isOffline])
+
   // Tras depurar: se queda en el borrador solo lo que el operador decidio "dejar"; si no queda nada, se limpia.
   function cerrarDepuradora() {
     const dejar = conflicts.map(o => o.outbound_order_no).filter(obc => decisions[obc] === 'dejar')
@@ -297,10 +329,7 @@ export default function ValidarPorLote({ tabId, fecha, isActive, onSessionChange
       const data = err.response.data
       if (data?.code === 'ORDERS_ALREADY_VALIDATED') {
         // En vez de un error: se abre la depuradora para guardar las que faltan y decidir sobre las que ya estan.
-        const lista = (data.details?.orders ?? []).map(o => ({ ...o, draftBoxes: lote.boxCounts.get(o.outbound_order_no) || 0 }))
-        setConflicts(lista)
-        setDecisions(Object.fromEntries(lista.map(o => [o.outbound_order_no, 'dejar'])))
-        setConfirmarModal(null)
+        abrirDepuradora(data.details?.orders ?? [])
         // El estado del pool quedó viejo: se refresca para bloquear esas cajas.
         qc.invalidateQueries({ queryKey: ['surtido-lote-estado'] })
         return
@@ -536,6 +565,7 @@ export default function ValidarPorLote({ tabId, fecha, isActive, onSessionChange
         summary={summaryExtendido}
         notes={notes}
         onNotesChange={setNotes}
+        verify={verify}
         isPending={isCommitting}
         onClose={() => setConfirmarModal(null)}
         onConfirm={() => {

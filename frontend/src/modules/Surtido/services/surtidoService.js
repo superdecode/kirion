@@ -151,6 +151,10 @@ export const getScanOperators = () =>
 export const commitPickBatch = (body) =>
   api.post('/wmshub/pick-batch/commit', body, { timeout: 120000 }).then(r => r.data)
 
+// Revision previa del lote contra el servidor (no guarda nada).
+export const verifyPickBatch = (body) =>
+  api.post('/wmshub/pick-batch/verificar', body, { timeout: 60000 }).then(r => r.data)
+
 // Estado de validación de las órdenes del pool: cuáles ya están cerradas.
 export const getOrdersValidationState = (obcs) =>
   api.post('/wmshub/pick-batch/estado-ordenes', { obcs }).then(r => r.data)

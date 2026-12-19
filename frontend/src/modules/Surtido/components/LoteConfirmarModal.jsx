@@ -1,4 +1,4 @@
-import { CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react'
+import { CheckCircle2, AlertTriangle, Loader2, WifiOff } from 'lucide-react'
 import Modal from '../../../core/components/common/Modal'
 import { useI18nStore } from '../../../core/stores/i18nStore'
 
@@ -20,7 +20,7 @@ function Kpi({ label, value, accent, tone }) {
 }
 
 export default function LoteConfirmarModal({
-  isOpen, mode, summary, notes, onNotesChange, onConfirm, onClose, isPending,
+  isOpen, mode, summary, notes, onNotesChange, onConfirm, onClose, isPending, verify = { status: 'idle' },
 }) {
   const { t } = useI18nStore()
   const esCancelar = mode === 'cancelar'
@@ -84,6 +84,16 @@ export default function LoteConfirmarModal({
             tone="text-warm-900"
           />
         </div>
+      )}
+
+      {!esCancelar && verify.status !== 'idle' && (
+        <p className={`mt-3 flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold ${
+          verify.status === 'ok' ? 'bg-success-50 text-success-700' : verify.status === 'loading' ? 'bg-warm-50 text-warm-600' : 'bg-warning-50 text-warning-800'}`}>
+          {verify.status === 'loading' && <><Loader2 size={12} className="animate-spin" />{t('surtido.lote.verify.loading')}</>}
+          {verify.status === 'ok' && <><CheckCircle2 size={12} />{t('surtido.lote.verify.ok').replace('{n}', verify.porGuardar).replace('{m}', verify.yaGuardadas)}</>}
+          {verify.status === 'error' && <><AlertTriangle size={12} />{t('surtido.lote.verify.error')}</>}
+          {verify.status === 'offline' && <><WifiOff size={12} />{t('surtido.lote.verify.offline')}</>}
+        </p>
       )}
 
       <p className="mt-3 text-[11px] text-warm-400 leading-relaxed">

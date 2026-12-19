@@ -3,7 +3,7 @@ import { UUID_RE } from '../../../config/database.js'
 import { authenticateToken, loadFullUser } from '../../../shared/middleware/auth.js'
 import { requirePermission } from '../../../shared/middleware/permissions.js'
 import {
-  validateCommitPayload, commitBatch, getOrdersValidationState, OrdersAlreadyValidatedError,
+  validateCommitPayload, commitBatch, verifyBatch, getOrdersValidationState, OrdersAlreadyValidatedError,
 } from '../services/pickBatchService.js'
 
 const router = Router()
@@ -37,6 +37,23 @@ router.post('/commit',
       }
       console.error('POST wmshub/pick-batch/commit error:', err.message)
       res.status(500).json({ success: false, error: 'Error confirmando el lote de validación' })
+    }
+  }
+)
+
+// POST /api/wmshub/pick-batch/verificar — revisa el lote contra el servidor sin guardar nada: que se guardaria,
+// que ya se guardo en un envio anterior y que esta validado por otra via.
+router.post('/verificar',
+  authenticateToken, loadFullUser,
+  requirePermission('surtido.validacion', 'crear'),
+  async (req, res) => {
+    try {
+      const validation = validateCommitPayload(req.body)
+      if (!validation.ok) return res.status(400).json({ success: false, error: validation.error })
+      res.json({ success: true, data: await verifyBatch(req, req.body) })
+    } catch (err) {
+      console.error('POST wmshub/pick-batch/verificar error:', err.message)
+      res.status(500).json({ success: false, error: 'Error verificando el lote' })
     }
   }
 )

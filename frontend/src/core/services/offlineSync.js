@@ -7,6 +7,7 @@ import { addOrderScan, addFolioScan, createFolioRemote, folioSnapshotKey } from 
 import { FOLIO_SCAN_TYPES, isOfflineFolioId, resolveFolioItem } from '../../modules/Despacho/utils/offlineFolio'
 import { scanCode, relocateScanEvents } from '../../modules/Recepcion/services/recepcionService'
 import { commitPickBatch } from '../../modules/Surtido/services/surtidoService'
+import { excludeOrdersFromPayload } from '../../modules/Surtido/utils/loteDraft'
 import { startSession, updateGuiaPeso } from '../../modules/DropScan/services/dropscanService'
 import { isOfflineSessionId } from '../../modules/DropScan/utils/offlineSession'
 import { kvDel } from '../offline/kvStore'
@@ -341,6 +342,25 @@ function rejectionReason(err, msg) {
 
 const isFolioCreate = (item) => item.type === 'despacho_create_folio'
 
+/**
+ * Lote en cola rechazado por ordenes ya validadas: confirma el resto y archiva el original para revision.
+ * Si confirmar el resto falla, el lote completo se archiva igual que antes (nunca se pierde en silencio).
+ */
+async function resolveLoteConflict(store, item, data) {
+  const conflicting = (data.details?.orders ?? []).map((o) => o.outbound_order_no)
+  const remaining = excludeOrdersFromPayload(item.payload, conflicting)
+  let saved = false
+  if (remaining.orders.length > 0) {
+    try {
+      await commitPickBatch(remaining)
+      saved = true
+    } catch { /* se archiva completo abajo */ }
+  }
+  const message = tr(saved ? 'sync.loteConflictPartial' : 'sync.loteConflict', { orders: conflicting.join(', ') })
+  await archiveModuleItem(store, item, message)
+  return { saved, message }
+}
+
 function emitFolioRejected(detail) {
   if (typeof window === 'undefined') return
   window.dispatchEvent(new CustomEvent('despacho:folio-rejected', { detail }))
@@ -482,6 +502,15 @@ export async function syncModuleQueue() {
         const status = err.response?.status
         if (status === 401 || status === 429) break
         const msg = err.response?.data?.error || err.message
+        // Un lote con ordenes ya validadas por otra via no se descarta entero: se guardan las que faltan y solo
+        // las ya validadas quedan archivadas (con su detalle) para revisarlas.
+        if (item.type === 'lote_commit' && err.response?.data?.code === 'ORDERS_ALREADY_VALIDATED') {
+          const outcome = await resolveLoteConflict(store, item, err.response.data)
+          if (outcome.saved) synced++
+          discarded++
+          errors.push(outcome.message)
+          continue
+        }
         // 4xx client errors (except 401/429): item is unrecoverable, discard it and report it
         if (isPermanentRejection(status)) {
           const reason = rejectionReason(err, msg)

@@ -244,3 +244,27 @@ describe('classifyReplays (idempotent commit retry)', () => {
     expect(classifyReplays([order('A', [])], []).get('A').replay).toBe(false)
   })
 })
+
+import { verifyBatch } from '../modules/wms/services/pickBatchService.js'
+
+describe('verifyBatch (read-only check against the server)', () => {
+  const ev = (id) => ({ client_event_id: id, scan_result: 'ok' })
+  const orders = [
+    { outbound_order_no: 'NEW', events: [ev('n1'), ev('n2')] },
+    { outbound_order_no: 'SAVED', events: [ev('s1')] },
+    { outbound_order_no: 'OTHER', events: [ev('o1')] },
+  ]
+  const tQuery = async (sql) => (sql.includes('FROM pick_events')
+    ? { rows: [{ client_event_id: 's1', outbound_order_no: 'SAVED', batch_id: 'B1' }] }
+    : { rows: [
+      { outbound_order_no: 'SAVED', status: 'complete', total_expected: 1, total_scanned: 1 },
+      { outbound_order_no: 'OTHER', status: 'complete', total_expected: 2, total_scanned: 2, operator_nombre: 'ANA' },
+    ] })
+
+  it('separates what would be saved, what an earlier sync already saved and what conflicts', async () => {
+    const out = await verifyBatch({ tenantId: 't', tQuery }, { orders })
+    expect(out.por_guardar).toEqual([{ outbound_order_no: 'NEW', boxes: 2 }])
+    expect(out.ya_guardadas).toEqual(['SAVED'])
+    expect(out.conflictos).toEqual([{ outbound_order_no: 'OTHER', operator: 'ANA', total_scanned: 2, total_expected: 2 }])
+  })
+})
