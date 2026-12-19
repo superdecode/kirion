@@ -1,6 +1,10 @@
-import { Loader2, ListChecks } from 'lucide-react'
+import { useState } from 'react'
+import { Download, Loader2, ListChecks } from 'lucide-react'
 import Modal from '../../../core/components/common/Modal'
 import { useI18nStore } from '../../../core/stores/i18nStore'
+import { useToastStore } from '../../../core/stores/toastStore'
+import { getToday } from '../../../core/utils/dateFormat'
+import { buildDepuradoraRows, depuradoraHeaders } from '../utils/depuradoraExport'
 
 const CHOICES = ['dejar', 'eliminar']
 
@@ -12,7 +16,23 @@ export default function LoteDepuradoraModal({
   isOpen, toSave, conflicts, decisions, onDecision, onSetAll, onApply, onClose, isPending,
 }) {
   const { t } = useI18nStore()
+  const [exporting, setExporting] = useState(false)
   const hasSave = toSave.length > 0
+
+  const exportInfo = async () => {
+    setExporting(true)
+    try {
+      const XLSX = await import('xlsx')
+      const sheet = XLSX.utils.aoa_to_sheet([depuradoraHeaders(t), ...buildDepuradoraRows({ toSave, conflicts, decisions }, t)])
+      const book = XLSX.utils.book_new()
+      XLSX.utils.book_append_sheet(book, sheet, t('surtido.lote.depura.title'))
+      XLSX.writeFile(book, `depuracion-lote-${getToday()}.xlsx`)
+    } catch {
+      useToastStore.getState().error(t('toast.error'))
+    } finally {
+      setExporting(false)
+    }
+  }
   const label = hasSave
     ? t('surtido.lote.depura.guardar').replace('{n}', toSave.length)
     : t('surtido.lote.depura.aplicar')
@@ -26,6 +46,9 @@ export default function LoteDepuradoraModal({
       size="lg"
       footer={
         <div className="flex items-center justify-end gap-2">
+          <button onClick={exportInfo} disabled={exporting || isPending} className="btn-secondary mr-auto inline-flex items-center gap-1.5 text-sm">
+            {exporting ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}{t('surtido.lote.depura.exportar')}
+          </button>
           <button onClick={onClose} disabled={isPending} className="btn-secondary text-sm">{t('common.cancel')}</button>
           <button onClick={onApply} disabled={isPending} className="btn-primary inline-flex items-center gap-2 text-sm disabled:opacity-40">
             {isPending && <Loader2 size={13} className="animate-spin" />}{label}
