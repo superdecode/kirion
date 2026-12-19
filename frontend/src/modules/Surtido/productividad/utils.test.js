@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { weekStartOn, aggregateByPerson, dailySeries, semaforoCounts, metaPsOf, pisoPsOf, pickerExportRows, validatorExportRows } from './utils'
+import { weekStartOn, aggregateByPerson, dailySeries, semaforoCounts, metaPsOf, pisoPsOf, pickerExportRows, validatorExportRows, diasExportRows } from './utils'
 
 const t = (k) => k
 const S = { meta_obc: 23, meta_cajas: 400, piso_obc: 18, piso_cajas: 320, peso_obc: 2.25, peso_caja: 0.12 }
@@ -26,6 +26,10 @@ describe('productividad utils', () => {
   it('computes validator boxes per active hour', () => {
     const [v] = aggregateByPerson([{ nombre: 'V', obc: 1, cajas: 300, horas_activas: 2 }, { nombre: 'V', obc: 1, cajas: 100, horas_activas: 2 }], 'nombre')
     expect(v.cajasHora).toBe(100)
+  })
+  it('day goals export keeps the note and the day type', () => {
+    const rows = diasExportRows([{ fecha: '2026-12-14', meta_obc: 186, meta_cajas: 2100, real_obc: 150, real_cajas: 2100, avance_cajas: 1, presentes: 8, indice_carga: 0.82, tipo: 'normal', completa: true, nota: 'Ordenes del 16-17 Diciembre' }], t)
+    expect(rows[1]).toEqual(['14/12/2026', 186, 2100, 150, 2100, 1, 8, 0.82, 'sprod.dias.tipo.normal', 'sprod.si', 'Ordenes del 16-17 Diciembre'])
   })
   it('builds a daily series from several reports', () => {
     const series = dailySeries({ s: [{ fecha: '2026-12-02', obc: 1, cajas: 5 }, { fecha: '2026-12-01', obc: 2, cajas: 3 }], v: [{ fecha: '2026-12-01', obc: 4, cajas: 9 }] })

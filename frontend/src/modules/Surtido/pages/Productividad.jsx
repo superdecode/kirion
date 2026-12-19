@@ -11,6 +11,7 @@ import { addDaysKey, weekStartOn, shortDay, pickerExportRows, validatorExportRow
 import { chipCls } from '../productividad/ui'
 import ResumenPanel from '../productividad/ResumenPanel'
 import SurtidoresPanel from '../productividad/SurtidoresPanel'
+import DiasPanel from '../productividad/DiasPanel'
 import ValidadoresPanel from '../productividad/ValidadoresPanel'
 import BonoPanel from '../productividad/BonoPanel'
 import MetasModal from '../productividad/MetasModal'
@@ -118,7 +119,12 @@ export default function SurtidoProductividad() {
 
         <div className="p-4">
           {tab === 'resumen' && <ResumenPanel pickers={pickers} validators={validators} />}
-          {tab === 'surtidores' && <SurtidoresPanel report={pickers} canEdit={canEdit} onEdit={setCapture} />}
+          {tab === 'surtidores' && (
+            <div className="space-y-4">
+              <DiasPanel dias={pickers?.dias} from={range.from} to={range.to} />
+              <SurtidoresPanel report={pickers} canEdit={canEdit} onEdit={setCapture} />
+            </div>
+          )}
           {tab === 'validadores' && <ValidadoresPanel report={validators} />}
           {tab === 'bono' && <BonoPanel bono={bonoQuery.data?.data} range={{ from: bonoFrom, to: bonoTo }} onChange={setBonoRange} onShift={(d) => setBonoRange({ from: addDaysKey(bonoFrom, d), to: addDaysKey(bonoTo, d) })} />}
           {(surt.isError || val.isError) && <p className="mt-3 text-center text-xs text-danger-600">{t('toast.error')}</p>}

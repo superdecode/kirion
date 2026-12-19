@@ -18,13 +18,13 @@ export default function CapturaModal({ date: initialDate, onClose }) {
   const [date, setDate] = useState(initialDate)
   const day = useQuery({ queryKey: ['sprod-day', date], queryFn: () => getDay(date), staleTime: 0 })
   const [rows, setRows] = useState([])
-  const [meta, setMeta] = useState({ obc: '', cajas: '' })
+  const [meta, setMeta] = useState({ obc: '', cajas: '', nota: '' })
 
   useEffect(() => {
     const d = day.data?.data
     if (!d) return
     setRows(d.rows.map((r) => ({ ...r })))
-    setMeta({ obc: d.meta_obc ?? '', cajas: d.meta_cajas ?? '' })
+    setMeta({ obc: d.meta_obc ?? '', cajas: d.meta_cajas ?? '', nota: d.nota ?? '' })
   }, [day.data])
 
   const set = (i, key, value) => setRows((all) => all.map((r, j) => (j === i ? { ...r, [key]: value } : r)))
@@ -32,7 +32,7 @@ export default function CapturaModal({ date: initialDate, onClose }) {
 
   const save = useMutation({
     mutationFn: () => saveDay({
-      fecha: date, meta_obc: meta.obc === '' ? null : Number(meta.obc), meta_cajas: meta.cajas === '' ? null : Number(meta.cajas),
+      fecha: date, meta_obc: meta.obc === '' ? null : Number(meta.obc), meta_cajas: meta.cajas === '' ? null : Number(meta.cajas), nota: meta.nota,
       rows: rows.map((r) => ({ nombre: r.nombre, errores: r.errores === '' ? 0 : Number(r.errores), asistencia: r.asistencia, observaciones: r.observaciones })),
     }),
     onSuccess: () => {
@@ -52,13 +52,18 @@ export default function CapturaModal({ date: initialDate, onClose }) {
           <button type="button" className="ml-auto rounded-md p-1 text-warm-400 hover:text-warm-700" aria-label={t('common.close')} onClick={onClose}><X size={16} /></button>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 border-b border-warm-100 px-5 py-3 sm:max-w-md">
+        <div className="grid grid-cols-2 gap-3 border-b border-warm-100 px-5 py-3 sm:grid-cols-4">
           <Field label={t('sprod.captura.metaObc')} hint={d?.ultima_meta ? t('sprod.captura.ultima').replace('{n}', d.ultima_meta.meta_obc) : null}>
             <input type="number" min="1" step="1" className={INPUT} value={meta.obc} onChange={(e) => setMeta({ ...meta, obc: e.target.value })} />
           </Field>
           <Field label={t('sprod.captura.metaCajas')} hint={d?.ultima_meta ? t('sprod.captura.ultima').replace('{n}', d.ultima_meta.meta_cajas) : null}>
             <input type="number" min="1" step="1" className={INPUT} value={meta.cajas} onChange={(e) => setMeta({ ...meta, cajas: e.target.value })} />
           </Field>
+          <div className="col-span-2">
+            <Field label={t('sprod.captura.nota')}>
+              <input className={INPUT} maxLength={500} placeholder={t('sprod.captura.notaEjemplo')} value={meta.nota} onChange={(e) => setMeta({ ...meta, nota: e.target.value })} />
+            </Field>
+          </div>
         </div>
 
         <div className="flex-1 overflow-auto">

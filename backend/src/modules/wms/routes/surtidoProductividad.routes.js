@@ -4,7 +4,7 @@ import { requirePermission } from '../../../shared/middleware/permissions.js'
 import { getToday, safeTz } from '../../../shared/utils/dateUtils.js'
 import { isDateKey, addDaysToKey } from '../utils/valorAnadidoReports.js'
 import {
-  DEFAULT_SETTINGS, normalizeSettings, weekStartOn, addDays, scorePickerDay, buildPickerReport, buildValidatorReport, weeklyBono, metaPs, pisoPs,
+  DEFAULT_SETTINGS, normalizeSettings, weekStartOn, addDays, scorePickerDay, dayStatus, buildPickerReport, buildValidatorReport, weeklyBono, metaPs, pisoPs,
 } from '../utils/surtidoProductividad.js'
 import { toTitleCase } from '../../../shared/utils/nameCase.js'
 
@@ -93,7 +93,7 @@ async function manualRows(req, from, to) {
 
 async function goalRows(req, from, to) {
   const { rows } = await req.tQuery(
-    `SELECT to_char(fecha, 'YYYY-MM-DD') AS fecha, meta_obc, meta_cajas FROM prod_day_goals
+    `SELECT to_char(fecha, 'YYYY-MM-DD') AS fecha, meta_obc, meta_cajas, nota FROM prod_day_goals
       WHERE tenant_id = $1 AND fecha BETWEEN $2 AND $3`, [req.tenantId, from, to])
   return new Map(rows.map((r) => [r.fecha, r]))
 }
@@ -109,9 +109,27 @@ async function pickerRows(req, from, to) {
     const base = merged.get(k) ?? { fecha: m.fecha, picker: displayName(m.surtidor_nombre), obc: 0, cajas: 0 }
     merged.set(k, { ...base, errores: m.errores, asistencia: m.asistencia, observaciones: m.observaciones })
   }
-  return [...merged.values()]
-    .map((r) => ({ ...r, id: `${r.fecha}|${keyOf(r.picker)}`, picker_key: keyOf(r.picker), meta_obc: goals.get(r.fecha)?.meta_obc ?? null, meta_cajas: goals.get(r.fecha)?.meta_cajas ?? null }))
+  const rows = [...merged.values()]
+    .map((r) => ({ ...r, id: `${r.fecha}|${keyOf(r.picker)}`, picker_key: keyOf(r.picker) }))
     .sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : a.picker.localeCompare(b.picker)))
+  return { rows, goals }
+}
+
+/** Una fila por dia con la meta del equipo, lo surtido (ordenes asignadas), presentes y si se completo. */
+function dayList(rows, goals, settings) {
+  const byDay = new Map()
+  for (const r of rows) {
+    const d = byDay.get(r.fecha) ?? { obc: 0, cajas: 0, presentes: 0 }
+    d.obc += r.obc; d.cajas += r.cajas
+    if (r.asistencia === 'Asistió') d.presentes += 1
+    byDay.set(r.fecha, d)
+  }
+  const dates = new Set([...byDay.keys(), ...goals.keys()])
+  return [...dates].sort().map((fecha) => {
+    const g = goals.get(fecha)
+    const d = byDay.get(fecha) ?? { obc: 0, cajas: 0, presentes: 0 }
+    return dayStatus({ fecha, meta_obc: g?.meta_obc, meta_cajas: g?.meta_cajas, nota: g?.nota ?? null, ...d }, settings)
+  })
 }
 
 router.get('/surtidores', ...base, view, async (req, res) => {
@@ -119,8 +137,8 @@ router.get('/surtidores', ...base, view, async (req, res) => {
   if (range.error) return fail(res, 400, range.error)
   try {
     const settings = await loadSettings(req)
-    const rows = await pickerRows(req, range.from, range.to)
-    res.json({ success: true, data: { ...range, settings, meta_ps: metaPs(settings), piso_ps: pisoPs(settings), ...buildPickerReport(rows, settings) } })
+    const { rows, goals } = await pickerRows(req, range.from, range.to)
+    res.json({ success: true, data: { ...range, settings, meta_ps: metaPs(settings), piso_ps: pisoPs(settings), dias: dayList(rows, goals, settings), ...buildPickerReport(rows, settings) } })
   } catch (err) { serverError(res, 'surtidores', err) }
 })
 
@@ -129,7 +147,7 @@ router.get('/dia', ...base, view, async (req, res) => {
   if (!isDateKey(req.query.fecha)) return fail(res, 400, 'Fecha invalida')
   const fecha = req.query.fecha
   try {
-    const rows = await pickerRows(req, fecha, fecha)
+    const { rows } = await pickerRows(req, fecha, fecha)
     const { rows: roster } = await req.tQuery('SELECT nombre FROM pick_surtidores WHERE tenant_id = $1 AND activo = true ORDER BY nombre', [req.tenantId])
     const known = new Set(rows.map((r) => r.picker_key))
     const extra = roster.filter((p) => !known.has(keyOf(p.nombre)) && !known.add(keyOf(p.nombre)))
@@ -139,7 +157,7 @@ router.get('/dia', ...base, view, async (req, res) => {
       `SELECT meta_obc, meta_cajas FROM prod_day_goals WHERE tenant_id = $1 AND fecha < $2 ORDER BY fecha DESC LIMIT 1`, [req.tenantId, fecha])
     res.json({ success: true, data: {
       fecha, ultima_meta: last[0] ?? null,
-      meta_obc: goal?.meta_obc ?? null, meta_cajas: goal?.meta_cajas ?? null,
+      meta_obc: goal?.meta_obc ?? null, meta_cajas: goal?.meta_cajas ?? null, nota: goal?.nota ?? '',
       rows: [...rows, ...extra].sort((a, b) => a.picker.localeCompare(b.picker)).map((r) => ({
         nombre: r.picker, obc: r.obc, cajas: r.cajas, errores: r.errores, asistencia: r.asistencia, observaciones: r.observaciones ?? '',
       })),
@@ -158,6 +176,7 @@ router.put('/dia', ...base, edit, async (req, res) => {
   if (!isDateKey(fecha)) return fail(res, 400, 'Fecha invalida')
   if (!Array.isArray(rows) || rows.length > 300) return fail(res, 400, 'Filas invalidas')
   const obc = goalValue(req.body.meta_obc), cajas = goalValue(req.body.meta_cajas)
+  const nota = String(req.body.nota ?? '').trim().slice(0, 500) || null
   if (obc.error || cajas.error) return fail(res, 400, 'La meta debe ser un entero mayor a 0')
   if ((obc.value === null) !== (cajas.value === null)) return fail(res, 400, 'Captura la meta de OBC y la de cajas, o deja ambas vacias')
   const parsed = []
@@ -174,9 +193,9 @@ router.put('/dia', ...base, edit, async (req, res) => {
     await req.tTransaction(async (client) => {
       if (obc.value === null) await client.query('DELETE FROM prod_day_goals WHERE tenant_id = $1 AND fecha = $2', [req.tenantId, fecha])
       else await client.query(
-        `INSERT INTO prod_day_goals (tenant_id, fecha, meta_obc, meta_cajas, updated_by) VALUES ($1, $2, $3, $4, $5)
-         ON CONFLICT (tenant_id, fecha) DO UPDATE SET meta_obc = EXCLUDED.meta_obc, meta_cajas = EXCLUDED.meta_cajas, updated_by = EXCLUDED.updated_by, updated_at = now()`,
-        [req.tenantId, fecha, obc.value, cajas.value, who(req)])
+        `INSERT INTO prod_day_goals (tenant_id, fecha, meta_obc, meta_cajas, nota, updated_by) VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (tenant_id, fecha) DO UPDATE SET meta_obc = EXCLUDED.meta_obc, meta_cajas = EXCLUDED.meta_cajas, nota = EXCLUDED.nota, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+        [req.tenantId, fecha, obc.value, cajas.value, nota, who(req)])
       for (const r of parsed) {
         if (r.errores === 0 && r.asistencia === 'Asistió' && !r.observaciones) {
           await client.query('DELETE FROM prod_picker_daily WHERE tenant_id = $1 AND fecha = $2 AND surtidor_key = $3', [req.tenantId, fecha, r.key])
@@ -225,10 +244,11 @@ router.get('/bono', ...base, view, async (req, res) => {
     const to = hasRange ? req.query.to : addDays(from, 6)
     if (from > to) return fail(res, 400, 'Rango de fechas invalido')
     if (addDaysToKey(from, MAX_RANGE_DAYS) < to) return fail(res, 400, `El rango maximo es de ${MAX_RANGE_DAYS} dias`)
-    const rows = await pickerRows(req, from, to)
+    const { rows, goals } = await pickerRows(req, from, to)
+    const done = new Map(dayList(rows, goals, settings).map((d) => [d.fecha, d.completa === true]))
     const byPicker = new Map()
     for (const r of rows) {
-      const scored = { ...r, ...scorePickerDay(r, settings) }
+      const scored = { ...r, ...scorePickerDay(r, settings), dia_completo: done.get(r.fecha) ?? false }
       const entry = byPicker.get(r.picker_key) ?? { picker: r.picker, days: [] }
       entry.days.push(scored)
       byPicker.set(r.picker_key, entry)

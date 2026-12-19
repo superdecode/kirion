@@ -65,41 +65,56 @@ export function dayFactor(dateKey, s) {
   return new Date(Date.UTC(y, m - 1, d)).getUTCDay() === 6 ? s.factor_sabado : 1
 }
 
-/** Puntos, cumplimiento, semaforo y pago por productividad de un surtidor en un dia. */
+/**
+ * Puntos, cumplimiento, semaforo y pago por productividad de un surtidor en un dia.
+ * La meta por surtidor (OBC y cajas maximos que puede surtir en su turno) viene de la configuracion;
+ * el sabado vale medio turno. La meta del DIA (total del equipo) se evalua aparte con dayStatus.
+ */
 export function scorePickerDay(row, s) {
   const factor = dayFactor(row.fecha, s)
-  // La meta de cada dia (OBC y cajas) se define a mano. Sin meta del dia no hay semaforo, cumplimiento ni pago:
-  // solo se calculan los puntos. El piso conserva su proporcion con la meta de referencia de la configuracion.
-  const dayMetaObc = Number(row.meta_obc) > 0 ? Number(row.meta_obc) : 0
-  const dayMetaCajas = Number(row.meta_cajas) > 0 ? Number(row.meta_cajas) : 0
-  const hasMeta = dayMetaObc > 0 && dayMetaCajas > 0
-  const baseMeta = metaPs(s)
-  const dayMeta = Math.round(dayMetaObc * s.peso_obc + dayMetaCajas * s.peso_caja)
-  const ratio = baseMeta > 0 ? dayMeta / baseMeta : 1
   const obc = Number(row.obc) || 0
   const cajas = Number(row.cajas) || 0
   const errores = Number(row.errores) || 0
   const ps = round(obc * s.peso_obc + cajas * s.peso_caja - errores * s.desc_error)
-  const meta = dayMeta * factor
-  const piso = Math.round(pisoPs(s) * ratio) * factor
+  const meta = metaPs(s) * factor
+  const piso = pisoPs(s) * factor
   const tope = s.tope_ps * factor
-  if (!hasMeta) {
-    return {
-      factor, ps, meta_ps: null, piso_ps: null, meta_obc_dia: null, meta_cajas_dia: null,
-      cumplimiento: null, semaforo: 'sin_meta', cumple: null,
-      cajas_hora: s.horas_turno * factor > 0 ? round(cajas / (s.horas_turno * factor), 3) : 0,
-      pago_productividad: 0,
-    }
-  }
   const semaforo = ps >= meta ? 'verde' : ps >= piso ? 'amarillo' : 'rojo'
   const pagoBase = Math.min(Math.max(ps - piso, 0), Math.max(meta - piso, 0)) * s.pago_ps
   const pagoAcel = Math.min(Math.max(ps - meta, 0), Math.max(tope - meta, 0)) * s.pago_ps_acel
   return {
-    factor, ps, meta_ps: round(meta), piso_ps: round(piso), meta_obc_dia: dayMetaObc, meta_cajas_dia: dayMetaCajas,
+    factor, ps, meta_ps: round(meta), piso_ps: round(piso),
     cumplimiento: meta > 0 ? round(ps / meta, 4) : 0,
     semaforo, cumple: ps >= meta,
     cajas_hora: s.horas_turno * factor > 0 ? round(cajas / (s.horas_turno * factor), 3) : 0,
     pago_productividad: round(pagoBase + pagoAcel),
+  }
+}
+
+/**
+ * Estado de un dia contra su meta (total del equipo, definido a mano): se cumple cuando las cajas surtidas
+ * (ordenes asignadas ese dia) alcanzan las cajas de la meta. La carga se compara con lo que el equipo presente
+ * puede surtir en un turno (presentes x meta por surtidor, en puntos); si la carga la excede, el dia requiere
+ * horas extra. Con meta de cajas vacia el dia no tiene meta.
+ */
+export function dayStatus({ fecha, meta_obc, meta_cajas, nota = null, obc = 0, cajas = 0, presentes = 0 }, s) {
+  const mObc = Number(meta_obc) || 0
+  const mCajas = Number(meta_cajas) || 0
+  const factor = dayFactor(fecha, s)
+  const hasGoal = mObc > 0 && mCajas > 0
+  const capacidad = presentes * metaPs(s) * factor
+  const carga = mObc * s.peso_obc + mCajas * s.peso_caja
+  const indice = hasGoal && capacidad > 0 ? round(carga / capacidad, 2) : null
+  let tipo = 'sin_meta'
+  if (hasGoal) tipo = presentes === 0 ? 'sin_personal' : indice > 1 ? 'requiere_te' : 'normal'
+  const completa = hasGoal ? cajas >= mCajas : null
+  return {
+    fecha, nota, presentes, meta_obc: hasGoal ? mObc : null, meta_cajas: hasGoal ? mCajas : null,
+    real_obc: obc, real_cajas: cajas,
+    avance_obc: hasGoal ? round(Math.min(obc / mObc, 9.99), 4) : null,
+    avance_cajas: hasGoal ? round(Math.min(cajas / mCajas, 9.99), 4) : null,
+    completa, tipo, indice_carga: indice, carga_ps: hasGoal ? round(carga, 1) : null,
+    bolsa_cierre: completa ? presentes * s.bolsa_cierre : 0,
   }
 }
 
@@ -147,17 +162,17 @@ export function buildValidatorReport(rows, s) {
 
 /**
  * Bono semanal estimado de un surtidor. `days` son sus dias ya puntuados de la semana
- * ({ fecha, ps, factor, piso_ps, pago_productividad, asistencia }). Reglas del Excel: candado por promedio
+ * ({ fecha, ps, factor, piso_ps, pago_productividad, asistencia, dia_completo }). Reglas del Excel: candado por promedio
  * de PS equivalente (el sabado se divide entre su factor), falta injustificada = sin bono, tope semanal.
- * La bolsa de cierre se paga por dia trabajado que alcanza el piso.
+ * La bolsa de cierre se paga por dia trabajado si el dia se completo (`dia_completo`) y la persona alcanzo el piso.
  */
 export function weeklyBono(days, s, { participa = true } = {}) {
   const worked = days.filter((d) => d.asistencia !== 'Falta injustificada' && d.asistencia !== 'Falta justificada' && d.asistencia !== 'Descanso')
   const faltas = days.filter((d) => d.asistencia === 'Falta injustificada').length
   const avg = worked.length > 0 ? worked.reduce((t, d) => t + d.ps / d.factor, 0) / worked.length : 0
   const productividad = round(worked.reduce((t, d) => t + d.pago_productividad, 0))
-  // Bolsa de cierre por dia trabajado y con el piso alcanzado.
-  const compromiso = round(worked.reduce((t, d) => t + (d.piso_ps !== null && d.ps >= (d.piso_ps ?? pisoPs(s) * d.factor) ? s.bolsa_cierre : 0), 0))
+  // Bolsa de cierre: por cada dia trabajado en que el equipo completo la meta del dia y la persona llego al piso.
+  const compromiso = round(worked.reduce((t, d) => t + (d.dia_completo && d.ps >= (d.piso_ps ?? pisoPs(s) * d.factor) ? s.bolsa_cierre : 0), 0))
   let estatus = 'paga'
   if (!participa) estatus = 'no_participa'
   else if (days.length === 0) estatus = 'sin_captura'

@@ -98,3 +98,10 @@ export async function downloadTable(aoa, sheetName, fileName) {
   XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(aoa), String(sheetName).slice(0, 31))
   XLSX.writeFile(book, fileName)
 }
+
+/** Filas del Excel de metas del dia (meta del equipo contra lo surtido). */
+export function diasExportRows(dias, t) {
+  const head = [t('sprod.col.fecha'), t('sprod.dias.metaObc'), t('sprod.dias.metaCajas'), t('sprod.dias.realObc'), t('sprod.dias.realCajas'), t('sprod.dias.avance'), t('sprod.dias.presentes'), t('sprod.dias.indice'), t('sprod.dias.tipo'), t('sprod.dias.completa'), t('sprod.col.obs')]
+  const body = dias.map((d) => [dmy(d.fecha), d.meta_obc ?? '', d.meta_cajas ?? '', d.real_obc, d.real_cajas, d.avance_cajas === null ? '' : Math.round(d.avance_cajas * 100) / 100, d.presentes, d.indice_carga ?? '', t(`sprod.dias.tipo.${d.tipo}`), d.completa === null ? '' : t(d.completa ? 'sprod.si' : 'sprod.no'), d.nota ?? ''])
+  return [head, ...body]
+}

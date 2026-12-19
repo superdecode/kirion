@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  DEFAULT_SETTINGS, normalizeSettings, weekStartOn, addDays, metaPs, pisoPs, dayFactor, scorePickerDay, rankBy,
+  DEFAULT_SETTINGS, normalizeSettings, weekStartOn, addDays, dayStatus, metaPs, pisoPs, dayFactor, scorePickerDay, rankBy,
   buildPickerReport, buildValidatorReport, weeklyBono,
 } from '../modules/wms/utils/surtidoProductividad.js'
 
@@ -78,7 +78,7 @@ describe('ranking and reports', () => {
 })
 
 describe('weeklyBono', () => {
-  const day = (fecha, ps, extra = {}) => ({ fecha, ps, factor: dayFactor(fecha, S), piso_ps: 79 * dayFactor(fecha, S), pago_productividad: 20, asistencia: 'Asistió', ...extra })
+  const day = (fecha, ps, extra = {}) => ({ fecha, ps, factor: dayFactor(fecha, S), piso_ps: 79 * dayFactor(fecha, S), dia_completo: true, pago_productividad: 20, asistencia: 'Asistió', ...extra })
   it('pays productivity plus the closing bag, capped by the weekly limit', () => {
     const r = weeklyBono([day('2026-12-14', 120), day('2026-12-15', 110)], S)
     expect(r.estatus).toBe('paga')
@@ -116,16 +116,42 @@ describe('semana de bono', () => {
   })
 })
 
-describe('meta del dia', () => {
-  it('uses the day goal and keeps the piso proportional', () => {
-    const r = scorePickerDay({ fecha: '2026-12-14', obc: 12, cajas: 200, errores: 0, meta_obc: 12, meta_cajas: 200 }, S)
-    expect(r.meta_ps).toBe(51)
-    expect(r.piso_ps).toBe(Math.round(79 * (51 / 100)))
-    expect(r.meta_obc_dia).toBe(12)
-    expect(r.semaforo).toBe('verde')
+describe('estado del dia contra la meta del equipo', () => {
+  const goal = { fecha: '2026-12-14', meta_obc: 110, meta_cajas: 2126, presentes: 6 }
+  it('matches the workbook Dias sheet: load 502.6 PS over 6 present = 0.84, normal day', () => {
+    const d = dayStatus({ ...goal, obc: 110, cajas: 2126 }, S)
+    expect(d.carga_ps).toBeCloseTo(502.6, 1)
+    expect(d.indice_carga).toBe(0.84)
+    expect(d.tipo).toBe('normal')
+    expect(d.completa).toBe(true)
+    expect(d.bolsa_cierre).toBe(60)
   })
-  it('without a manual goal for the day there is no semaforo, goal or pay, only points', () => {
-    const r = scorePickerDay({ fecha: '2026-12-14', obc: 20, cajas: 300, errores: 1 }, S)
-    expect(r).toMatchObject({ ps: 76, semaforo: 'sin_meta', cumple: null, meta_ps: null, piso_ps: null, pago_productividad: 0 })
+  it('requires overtime when the load exceeds what the present team can pick in a shift', () => {
+    const d = dayStatus({ fecha: '2026-12-14', meta_obc: 99, meta_cajas: 2901, presentes: 3 }, S)
+    expect(d.tipo).toBe('requiere_te')
+    expect(d.indice_carga).toBeGreaterThan(1)
+  })
+  it('is complete only when the boxes picked reach the goal boxes', () => {
+    expect(dayStatus({ ...goal, obc: 200, cajas: 2125 }, S).completa).toBe(false)
+    expect(dayStatus({ ...goal, obc: 1, cajas: 2126 }, S).completa).toBe(true)
+    expect(dayStatus({ ...goal, obc: 50, cajas: 1000 }, S)).toMatchObject({ completa: false, bolsa_cierre: 0 })
+  })
+  it('has no goal, no completion and no overtime flag when the day has no goal or nobody present', () => {
+    expect(dayStatus({ fecha: '2026-12-14', obc: 5, cajas: 50, presentes: 2 }, S)).toMatchObject({ tipo: 'sin_meta', completa: null, indice_carga: null })
+    expect(dayStatus({ ...goal, presentes: 0, obc: 0, cajas: 0 }, S).tipo).toBe('sin_personal')
+  })
+  it('the saturday half shift halves the capacity', () => {
+    const d = dayStatus({ fecha: '2026-12-19', meta_obc: 50, meta_cajas: 500, presentes: 4 }, S)
+    expect(d.indice_carga).toBe(round2((50 * 2.25 + 500 * 0.12) / (4 * 100 * 0.5)))
+  })
+})
+const round2 = (n) => Math.round(n * 100) / 100
+
+describe('bolsa de cierre depends on completing the day', () => {
+  const d = (extra = {}) => ({ fecha: '2026-12-14', ps: 120, factor: 1, piso_ps: 79, pago_productividad: 0, asistencia: 'Asistió', dia_completo: true, ...extra })
+  it('pays the closing bag only on completed days where the person reached the piso', () => {
+    expect(weeklyBono([d()], S).compromiso).toBe(10)
+    expect(weeklyBono([d({ dia_completo: false })], S).compromiso).toBe(0)
+    expect(weeklyBono([d({ ps: 50 })], S).compromiso).toBe(0)
   })
 })
