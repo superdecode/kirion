@@ -21,6 +21,7 @@ export const MODULE_ROUTES = [
   { module: 'surtido.ordenes',            path: '/surtido' },
   { module: 'surtido.validacion',         path: '/surtido/validacion' },
   { module: 'surtido.registros',          path: '/surtido/registros' },
+  { module: 'surtido.productividad',      path: '/surtido/productividad' },
   { module: 'valor_anadido.ordenes',      path: '/valor-anadido' },
   { module: 'anormalidades.registro',     path: '/anormalidades/registro' },
   { module: 'anormalidades.dashboard',    path: '/dashboard?module=anormalidades' },

@@ -67,6 +67,7 @@ const SurtidoOrdenes = lazy(() => import('./modules/Surtido/pages/Ordenes'))
 const SurtidoOrdenDetalle = lazy(() => import('./modules/Surtido/pages/OrdenDetalle'))
 const SurtidoValidacion = lazy(() => import('./modules/Surtido/pages/Validacion'))
 const SurtidoRegistros = lazy(() => import('./modules/Surtido/pages/Registros'))
+const SurtidoProductividad = lazy(() => import('./modules/Surtido/pages/Productividad'))
 
 // WMS Hub Module
 const WMSHubConfiguracion = lazy(() => import('./modules/WmsHub/pages/Configuracion'))
@@ -300,6 +301,9 @@ function AppRoutes() {
         } />
         <Route path="surtido/registros" element={
           <PermissionRoute module="surtido.registros"><ErrorBoundary><SurtidoRegistros /></ErrorBoundary></PermissionRoute>
+        } />
+        <Route path="surtido/productividad" element={
+          <PermissionRoute module="surtido.productividad"><ErrorBoundary><SurtidoProductividad /></ErrorBoundary></PermissionRoute>
         } />
         {/* Valor Añadido (etiquetado): usa la misma hoja de salidas que Surtido y Despacho */}
         <Route path="valor-anadido" element={

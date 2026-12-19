@@ -27,6 +27,7 @@ import {
   RotateCcw,
   LayoutGrid,
   Download,
+  TrendingUp,
   ScanLine,
   Tags,
   X,
@@ -97,6 +98,7 @@ const getNavItems = (t) => [
       { path: '/Surtido/validacion', tourId: 'nav-sur-validacion', label: t('nav.sur.validacion'), icon: BadgeCheck,    permission: 'surtido.validacion' },
       { path: '/surtido',            tourId: 'nav-sur-ordenes',    label: t('nav.sur.ordenes'),    icon: ClipboardList, permission: 'surtido.ordenes' },
       { path: '/Surtido/registros',  tourId: 'nav-sur-registros',  label: t('nav.sur.registros'),  icon: History,       permission: 'surtido.registros' },
+      { path: '/Surtido/productividad', tourId: 'nav-sur-productividad', label: t('nav.sur.productividad'), icon: TrendingUp, permission: 'surtido.productividad' },
     ],
   },
   {

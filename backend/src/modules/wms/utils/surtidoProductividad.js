@@ -1,0 +1,145 @@
+/**
+ * Productividad de Surtido: reglas de puntos (PS), semaforo, ranking y bono, tomadas del archivo
+ * "Sistema de productividad y bono de surtido". Funciones puras: no tocan la base ni el reloj.
+ */
+
+export const DEFAULT_SETTINGS = Object.freeze({
+  peso_obc: 2.25,          // puntos por orden surtida
+  peso_caja: 0.12,         // puntos por caja
+  desc_error: 5,           // descuento por error confirmado
+  meta_obc: 23,            // meta diaria por surtidor: ordenes
+  meta_cajas: 400,         // meta diaria por surtidor: cajas
+  piso_obc: 18,            // piso diario: ordenes
+  piso_cajas: 320,         // piso diario: cajas
+  tope_ps: 180,            // tope diario de PS que paga
+  pago_ps: 1,              // MXN por PS entre piso y meta
+  pago_ps_acel: 3,         // MXN por PS arriba de la meta
+  bolsa_cierre: 10,        // MXN por surtidor presente y dia
+  pago_hora_te: 10,        // MXN por hora de tiempo extra
+  candado_semanal: 80,     // promedio semanal minimo de PS para cobrar bono
+  tope_semanal: 1500,      // MXN maximo por surtidor y semana
+  horas_turno: 8,          // para cajas por hora
+  factor_sabado: 0.5,      // el sabado meta, piso y tope valen este factor
+  val_meta_cajas: 1000,    // meta diaria de validacion: cajas
+  val_meta_obc: 0,         // meta diaria de validacion: ordenes (0 = sin meta)
+})
+
+const LIMITS = { min: 0, max: 1_000_000 }
+
+/** Mezcla lo guardado con los valores por defecto, descartando claves y valores no numericos. */
+export function normalizeSettings(input) {
+  const out = { ...DEFAULT_SETTINGS }
+  for (const key of Object.keys(DEFAULT_SETTINGS)) {
+    const raw = input?.[key]
+    if (raw === undefined || raw === null || raw === '') continue
+    const n = Number(raw)
+    if (Number.isFinite(n) && n >= LIMITS.min && n <= LIMITS.max) out[key] = n
+  }
+  return out
+}
+
+const round = (n, d = 2) => Math.round(n * 10 ** d) / 10 ** d
+
+// El Excel redondea meta y piso a puntos enteros (23 OBC + 400 cajas = 99.75 -> 100; 18 + 320 = 78.9 -> 79).
+export const metaPs = (s) => Math.round(s.meta_obc * s.peso_obc + s.meta_cajas * s.peso_caja)
+export const pisoPs = (s) => Math.round(s.piso_obc * s.peso_obc + s.piso_cajas * s.peso_caja)
+
+/** Sabado (YYYY-MM-DD) cuenta medio dia. */
+export function dayFactor(dateKey, s) {
+  const [y, m, d] = String(dateKey).split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay() === 6 ? s.factor_sabado : 1
+}
+
+/** Puntos, cumplimiento, semaforo y pago por productividad de un surtidor en un dia. */
+export function scorePickerDay(row, s) {
+  const factor = dayFactor(row.fecha, s)
+  const obc = Number(row.obc) || 0
+  const cajas = Number(row.cajas) || 0
+  const errores = Number(row.errores) || 0
+  const ps = round(obc * s.peso_obc + cajas * s.peso_caja - errores * s.desc_error)
+  const meta = metaPs(s) * factor
+  const piso = pisoPs(s) * factor
+  const tope = s.tope_ps * factor
+  const semaforo = ps >= meta ? 'verde' : ps >= piso ? 'amarillo' : 'rojo'
+  const pagoBase = Math.min(Math.max(ps - piso, 0), Math.max(meta - piso, 0)) * s.pago_ps
+  const pagoAcel = Math.min(Math.max(ps - meta, 0), Math.max(tope - meta, 0)) * s.pago_ps_acel
+  return {
+    factor, ps, meta_ps: round(meta), piso_ps: round(piso),
+    cumplimiento: meta > 0 ? round(ps / meta, 4) : 0,
+    semaforo, cumple: ps >= meta,
+    cajas_hora: s.horas_turno * factor > 0 ? round(cajas / (s.horas_turno * factor), 3) : 0,
+    pago_productividad: round(pagoBase + pagoAcel),
+  }
+}
+
+/** Ranking de competencia: empates comparten lugar (igual que COUNTIFS(...>valor)+1 del Excel). */
+export function rankBy(items, valueOf) {
+  const values = items.map(valueOf)
+  return values.map((v) => values.filter((o) => o > v).length + 1)
+}
+
+/** Reporte de surtidores: una fila por surtidor y dia, con ranking por dia y totales. */
+export function buildPickerReport(rows, s) {
+  const scored = rows.map((r) => ({ ...r, ...scorePickerDay(r, s) }))
+  const byDay = new Map()
+  for (const r of scored) byDay.set(r.fecha, [...(byDay.get(r.fecha) || []), r])
+  const ranked = []
+  for (const [, dayRows] of [...byDay.entries()].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const ranks = rankBy(dayRows, (r) => r.ps)
+    dayRows.forEach((r, i) => ranked.push({ ...r, ranking: ranks[i] }))
+  }
+  const totals = ranked.reduce((t, r) => ({ obc: t.obc + (Number(r.obc) || 0), cajas: t.cajas + (Number(r.cajas) || 0), errores: t.errores + (Number(r.errores) || 0), ps: round(t.ps + r.ps) }), { obc: 0, cajas: 0, errores: 0, ps: 0 })
+  return { rows: ranked, totals }
+}
+
+/** Reporte de validadores (datos del sistema): cumplimiento contra la meta diaria de cajas y productividad por hora. */
+export function buildValidatorReport(rows, s) {
+  const scored = rows.map((r) => {
+    const horas = r.horas_activas > 0 ? r.horas_activas : 0
+    return {
+      ...r,
+      cumple: s.val_meta_cajas > 0 ? r.cajas >= s.val_meta_cajas : null,
+      cumplimiento: s.val_meta_cajas > 0 ? round(r.cajas / s.val_meta_cajas, 4) : null,
+      productividad: horas > 0 ? round(r.cajas / horas, 3) : 0,
+    }
+  })
+  const byDay = new Map()
+  for (const r of scored) byDay.set(r.fecha, [...(byDay.get(r.fecha) || []), r])
+  const ranked = []
+  for (const [, dayRows] of [...byDay.entries()].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const ranks = rankBy(dayRows, (r) => r.productividad)
+    dayRows.forEach((r, i) => ranked.push({ ...r, ranking: ranks[i] }))
+  }
+  const totals = ranked.reduce((t, r) => ({ obc: t.obc + r.obc, cajas: t.cajas + r.cajas, errores: t.errores + r.errores }), { obc: 0, cajas: 0, errores: 0 })
+  return { rows: ranked, totals }
+}
+
+/**
+ * Bono semanal estimado de un surtidor. `days` son sus dias ya puntuados de la semana
+ * ({ fecha, ps, factor, pago_productividad, horas_te, asistencia }). Reglas del Excel: candado por promedio
+ * de PS equivalente (el sabado se divide entre su factor), falta injustificada = 0, tope semanal.
+ * La bolsa de cierre se paga por dia trabajado.
+ */
+export function weeklyBono(days, s, { participa = true } = {}) {
+  const worked = days.filter((d) => d.asistencia !== 'Falta injustificada' && d.asistencia !== 'Falta justificada' && d.asistencia !== 'Descanso')
+  const faltas = days.filter((d) => d.asistencia === 'Falta injustificada').length
+  const avg = worked.length > 0 ? worked.reduce((t, d) => t + d.ps / d.factor, 0) / worked.length : 0
+  const productividad = round(worked.reduce((t, d) => t + d.pago_productividad, 0))
+  const compromiso = round(worked.reduce((t, d) => {
+    const piso = pisoPs(s) * d.factor
+    const cierre = s.bolsa_cierre
+    const te = d.ps >= piso ? (Number(d.horas_te) || 0) * s.pago_hora_te : 0
+    return t + cierre + te
+  }, 0))
+  let estatus = 'paga'
+  if (!participa) estatus = 'no_participa'
+  else if (days.length === 0) estatus = 'sin_captura'
+  else if (faltas > 0) estatus = 'sin_bono_falta'
+  else if (avg < s.candado_semanal) estatus = 'sin_bono_promedio'
+  const bono = estatus === 'paga' ? round(Math.min(productividad + compromiso, s.tope_semanal)) : 0
+  return {
+    estatus, bono, productividad, compromiso, faltas,
+    dias_trabajados: worked.length, ps_promedio: round(avg, 3),
+    horas_te: round(days.reduce((t, d) => t + (Number(d.horas_te) || 0), 0), 2),
+  }
+}

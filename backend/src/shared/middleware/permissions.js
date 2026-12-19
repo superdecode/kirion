@@ -53,6 +53,8 @@ const MODULE_FALLBACKS = {
   'valor_anadido.exportar': 'surtido.ordenes',
   'valor_anadido.equipos': 'surtido.ordenes',
   'valor_anadido.productividad': 'surtido.ordenes',
+  // Productividad de Surtido hereda el acceso de Surtido Registros (consultar y, con actualizar, editar metas y captura).
+  'surtido.productividad': 'surtido.registros',
 }
 
 function normalizeLevel(level) {
