@@ -129,15 +129,16 @@ router.get('/dia', ...base, view, async (req, res) => {
   if (!isDateKey(req.query.fecha)) return fail(res, 400, 'Fecha invalida')
   const fecha = req.query.fecha
   try {
-    const settings = await loadSettings(req)
     const rows = await pickerRows(req, fecha, fecha)
     const { rows: roster } = await req.tQuery('SELECT nombre FROM pick_surtidores WHERE tenant_id = $1 AND activo = true ORDER BY nombre', [req.tenantId])
     const known = new Set(rows.map((r) => r.picker_key))
     const extra = roster.filter((p) => !known.has(keyOf(p.nombre)) && !known.add(keyOf(p.nombre)))
       .map((p) => ({ picker: displayName(p.nombre), picker_key: keyOf(p.nombre), obc: 0, cajas: 0, errores: 0, asistencia: 'Asistió', observaciones: null }))
     const goal = (await goalRows(req, fecha, fecha)).get(fecha) ?? null
+    const { rows: last } = await req.tQuery(
+      `SELECT meta_obc, meta_cajas FROM prod_day_goals WHERE tenant_id = $1 AND fecha < $2 ORDER BY fecha DESC LIMIT 1`, [req.tenantId, fecha])
     res.json({ success: true, data: {
-      fecha, default_meta_obc: settings.meta_obc, default_meta_cajas: settings.meta_cajas,
+      fecha, ultima_meta: last[0] ?? null,
       meta_obc: goal?.meta_obc ?? null, meta_cajas: goal?.meta_cajas ?? null,
       rows: [...rows, ...extra].sort((a, b) => a.picker.localeCompare(b.picker)).map((r) => ({
         nombre: r.picker, obc: r.obc, cajas: r.cajas, errores: r.errores, asistencia: r.asistencia, observaciones: r.observaciones ?? '',

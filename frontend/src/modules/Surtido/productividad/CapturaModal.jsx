@@ -53,10 +53,10 @@ export default function CapturaModal({ date: initialDate, onClose }) {
         </div>
 
         <div className="grid grid-cols-2 gap-3 border-b border-warm-100 px-5 py-3 sm:max-w-md">
-          <Field label={t('sprod.captura.metaObc')} hint={d ? t('sprod.captura.porDefecto').replace('{n}', d.default_meta_obc) : null}>
+          <Field label={t('sprod.captura.metaObc')} hint={d?.ultima_meta ? t('sprod.captura.ultima').replace('{n}', d.ultima_meta.meta_obc) : null}>
             <input type="number" min="1" step="1" className={INPUT} value={meta.obc} onChange={(e) => setMeta({ ...meta, obc: e.target.value })} />
           </Field>
-          <Field label={t('sprod.captura.metaCajas')} hint={d ? t('sprod.captura.porDefecto').replace('{n}', d.default_meta_cajas) : null}>
+          <Field label={t('sprod.captura.metaCajas')} hint={d?.ultima_meta ? t('sprod.captura.ultima').replace('{n}', d.ultima_meta.meta_cajas) : null}>
             <input type="number" min="1" step="1" className={INPUT} value={meta.cajas} onChange={(e) => setMeta({ ...meta, cajas: e.target.value })} />
           </Field>
         </div>

@@ -16,7 +16,7 @@ import BonoPanel from '../productividad/BonoPanel'
 import MetasModal from '../productividad/MetasModal'
 import CapturaModal from '../productividad/CapturaModal'
 
-const TABS = ['surtidores', 'validadores', 'resumen', 'bono']
+const TABS = ['resumen', 'surtidores', 'validadores', 'bono']
 const DATE_CLS = 'rounded-lg border border-warm-200 px-2.5 py-1.5 text-xs outline-none focus:border-primary-400'
 
 function presetsFor(today) {
@@ -35,7 +35,7 @@ export default function SurtidoProductividad() {
   const canEdit = hasPermission('surtido.productividad', 'actualizar')
   const today = getToday()
   const presets = presetsFor(today)
-  const [tab, setTab] = useState('surtidores')
+  const [tab, setTab] = useState('resumen')
   const [range, setRange] = useState({ key: 'thisWeek', from: presets[2].from, to: presets[2].to })
   const [capture, setCapture] = useState(null)
   const [metas, setMetas] = useState(false)

@@ -109,7 +109,8 @@ describe('meta del dia', () => {
     expect(r.meta_obc_dia).toBe(12)
     expect(r.semaforo).toBe('verde')
   })
-  it('falls back to the configured goal when the day has none', () => {
-    expect(scorePickerDay({ fecha: '2026-12-14', obc: 1, cajas: 1, errores: 0 }, S).meta_ps).toBe(100)
+  it('without a manual goal for the day there is no semaforo, goal or pay, only points', () => {
+    const r = scorePickerDay({ fecha: '2026-12-14', obc: 20, cajas: 300, errores: 1 }, S)
+    expect(r).toMatchObject({ ps: 76, semaforo: 'sin_meta', cumple: null, meta_ps: null, piso_ps: null, pago_productividad: 0 })
   })
 })

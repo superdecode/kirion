@@ -52,9 +52,11 @@ export function dayFactor(dateKey, s) {
 /** Puntos, cumplimiento, semaforo y pago por productividad de un surtidor en un dia. */
 export function scorePickerDay(row, s) {
   const factor = dayFactor(row.fecha, s)
-  // La meta del dia (OBC y cajas) puede ajustarse por fecha; el piso conserva su proporcion con la meta configurada.
-  const dayMetaObc = Number(row.meta_obc) > 0 ? Number(row.meta_obc) : s.meta_obc
-  const dayMetaCajas = Number(row.meta_cajas) > 0 ? Number(row.meta_cajas) : s.meta_cajas
+  // La meta de cada dia (OBC y cajas) se define a mano. Sin meta del dia no hay semaforo, cumplimiento ni pago:
+  // solo se calculan los puntos. El piso conserva su proporcion con la meta de referencia de la configuracion.
+  const dayMetaObc = Number(row.meta_obc) > 0 ? Number(row.meta_obc) : 0
+  const dayMetaCajas = Number(row.meta_cajas) > 0 ? Number(row.meta_cajas) : 0
+  const hasMeta = dayMetaObc > 0 && dayMetaCajas > 0
   const baseMeta = metaPs(s)
   const dayMeta = Math.round(dayMetaObc * s.peso_obc + dayMetaCajas * s.peso_caja)
   const ratio = baseMeta > 0 ? dayMeta / baseMeta : 1
@@ -65,6 +67,14 @@ export function scorePickerDay(row, s) {
   const meta = dayMeta * factor
   const piso = Math.round(pisoPs(s) * ratio) * factor
   const tope = s.tope_ps * factor
+  if (!hasMeta) {
+    return {
+      factor, ps, meta_ps: null, piso_ps: null, meta_obc_dia: null, meta_cajas_dia: null,
+      cumplimiento: null, semaforo: 'sin_meta', cumple: null,
+      cajas_hora: s.horas_turno * factor > 0 ? round(cajas / (s.horas_turno * factor), 3) : 0,
+      pago_productividad: 0,
+    }
+  }
   const semaforo = ps >= meta ? 'verde' : ps >= piso ? 'amarillo' : 'rojo'
   const pagoBase = Math.min(Math.max(ps - piso, 0), Math.max(meta - piso, 0)) * s.pago_ps
   const pagoAcel = Math.min(Math.max(ps - meta, 0), Math.max(tope - meta, 0)) * s.pago_ps_acel
@@ -131,7 +141,7 @@ export function weeklyBono(days, s, { participa = true } = {}) {
   const avg = worked.length > 0 ? worked.reduce((t, d) => t + d.ps / d.factor, 0) / worked.length : 0
   const productividad = round(worked.reduce((t, d) => t + d.pago_productividad, 0))
   // Bolsa de cierre por dia trabajado y con el piso alcanzado.
-  const compromiso = round(worked.reduce((t, d) => t + (d.ps >= (d.piso_ps ?? pisoPs(s) * d.factor) ? s.bolsa_cierre : 0), 0))
+  const compromiso = round(worked.reduce((t, d) => t + (d.piso_ps !== null && d.ps >= (d.piso_ps ?? pisoPs(s) * d.factor) ? s.bolsa_cierre : 0), 0))
   let estatus = 'paga'
   if (!participa) estatus = 'no_participa'
   else if (days.length === 0) estatus = 'sin_captura'

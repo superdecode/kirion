@@ -2,7 +2,7 @@ import { addDaysKey, weekStart, weekEnd, shortDay } from '../../ValorAnadido/uti
 
 export { addDaysKey, weekStart, weekEnd, shortDay }
 
-export const SEMAFORO_COLOR = { verde: '#22c55e', amarillo: '#f59e0b', rojo: '#ef4444' }
+export const SEMAFORO_COLOR = { verde: '#22c55e', amarillo: '#f59e0b', rojo: '#ef4444', sin_meta: '#a8a29e' }
 export const ASISTENCIA = ['Asistió', 'Falta injustificada', 'Falta justificada', 'Descanso']
 
 /** Meta y piso en PS: igual que el servidor y el Excel (se redondean a puntos enteros). */
@@ -14,7 +14,7 @@ export function aggregateByPerson(rows, nameKey) {
   const map = new Map()
   for (const r of rows) {
     const name = r[nameKey]
-    const e = map.get(name) ?? { nombre: name, dias: 0, obc: 0, cajas: 0, errores: 0, ps: 0, horas: 0, verdes: 0 }
+    const e = map.get(name) ?? { nombre: name, dias: 0, obc: 0, cajas: 0, errores: 0, ps: 0, horas: 0, verdes: 0, diasConMeta: 0 }
     e.dias += 1
     e.obc += Number(r.obc) || 0
     e.cajas += Number(r.cajas) || 0
@@ -22,6 +22,7 @@ export function aggregateByPerson(rows, nameKey) {
     e.ps += Number(r.ps) || 0
     e.horas += Number(r.horas_activas) || 0
     if (r.semaforo === 'verde') e.verdes += 1
+    if (r.semaforo && r.semaforo !== 'sin_meta') e.diasConMeta += 1
     map.set(name, e)
   }
   return [...map.values()].map((e) => ({
@@ -58,7 +59,7 @@ const dmy = (key) => (key ? `${key.slice(8)}/${key.slice(5, 7)}/${key.slice(0, 4
 /** Filas del Excel de surtidores, con el formato del reporte "Productividad diaria - Surtido". */
 export function pickerExportRows(report, t) {
   const head = [t('sprod.col.fecha'), t('sprod.col.colaborador'), 'OBC', t('sprod.col.cajas'), t('sprod.col.ps'), t('sprod.col.meta'), t('sprod.col.cumple'), t('sprod.col.semaforo'), t('sprod.col.ranking'), t('sprod.col.cajasHora'), t('sprod.col.errores'), t('sprod.col.asistencia')]
-  const body = report.rows.map((r) => [dmy(r.fecha), r.picker, r.obc, r.cajas, r.ps, r.meta_ps, t(r.cumple ? 'sprod.si' : 'sprod.no'), t(`sprod.sem.${r.semaforo}`), r.ranking, r.cajas_hora, r.errores, r.asistencia])
+  const body = report.rows.map((r) => [dmy(r.fecha), r.picker, r.obc, r.cajas, r.ps, r.meta_ps, r.cumple === null ? '' : t(r.cumple ? 'sprod.si' : 'sprod.no'), t(`sprod.sem.${r.semaforo}`), r.ranking, r.cajas_hora, r.errores, r.asistencia])
   return [head, ...body, [], [t('sprod.total'), '', report.totals.obc, report.totals.cajas, report.totals.ps]]
 }
 

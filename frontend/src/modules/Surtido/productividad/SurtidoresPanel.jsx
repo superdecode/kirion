@@ -15,7 +15,7 @@ export default function SurtidoresPanel({ report, canEdit, onEdit }) {
   return (
     <div className="card overflow-hidden">
       <div className="flex flex-wrap items-center gap-2 border-b border-warm-100 px-4 py-3">
-        <p className="text-xs text-warm-500">{t('sprod.metaInfo').replace('{ps}', report?.meta_ps ?? '—').replace('{piso}', report?.piso_ps ?? '—')}</p>
+        <p className="text-xs text-warm-500">{t('sprod.metaInfo')}</p>
         <div className="relative ml-auto w-full sm:w-60">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3 w-3 -translate-y-1/2 text-warm-300" />
           <input type="search" className="input-field w-full !py-1.5 pl-7 text-xs" placeholder={t('sprod.search')} aria-label={t('sprod.search')} value={query} onChange={(e) => setQuery(e.target.value)} />
