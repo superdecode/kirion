@@ -26,6 +26,8 @@ import {
 } from '../utils/inventorySession.js'
 import { buildInventorySessionFilters } from '../utils/inventorySessionFilters.js'
 import { sessionUbicacionSummarySql, ORDER_UBICACION_AGGREGATE_SQL } from '../utils/ubicacionSummary.js'
+import { toTitleCase } from '../../../shared/utils/nameCase.js'
+
 
 
 const router = Router()
@@ -3108,7 +3110,7 @@ router.post('/surtidores',
     try {
       const { nombre } = req.body
       if (!nombre?.trim()) return res.status(400).json({ success: false, error: 'Nombre requerido' })
-      const normalizedNombre = nombre.trim().toLocaleUpperCase('es-MX')
+      const normalizedNombre = toTitleCase(nombre)
       const result = await req.tQuery(
         'INSERT INTO pick_surtidores (tenant_id, nombre) VALUES ($1, $2) RETURNING *',
         [req.tenantId, normalizedNombre]
@@ -3128,7 +3130,7 @@ router.put('/surtidores/:id',
     try {
       const { nombre } = req.body
       if (!nombre?.trim()) return res.status(400).json({ success: false, error: 'Nombre requerido' })
-      const normalizedNombre = nombre.trim().toLocaleUpperCase('es-MX')
+      const normalizedNombre = toTitleCase(nombre)
       const result = await req.tQuery(
         `UPDATE pick_surtidores
             SET nombre = $3

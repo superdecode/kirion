@@ -1,6 +1,8 @@
 import { Router } from 'express'
 import { authenticateToken, loadFullUser } from '../../../shared/middleware/auth.js'
 import { requireAnyPermission, requirePermission } from '../../../shared/middleware/permissions.js'
+import { toTitleCase } from '../../../shared/utils/nameCase.js'
+
 
 const router = Router()
 const requireDespachoValidar = (action) => requireAnyPermission([
@@ -38,7 +40,7 @@ router.post('/conductores',
       const result = await req.tQuery(
         `INSERT INTO dispatch_conductores (tenant_id, nombre, licencia, telefono)
          VALUES ($1,$2,$3,$4) RETURNING *`,
-        [req.tenantId, nombre.trim(), licencia, telefono]
+        [req.tenantId, toTitleCase(nombre), licencia, telefono]
       )
       res.status(201).json({ conductor: result.rows[0] })
     } catch (error) {
@@ -58,7 +60,7 @@ router.put('/conductores/:id',
         `UPDATE dispatch_conductores
          SET nombre = COALESCE($1, nombre), licencia = $2, telefono = $3, activo = $4, updated_at = now()
          WHERE id = $5 AND tenant_id = $6 RETURNING *`,
-        [nombre?.trim(), licencia, telefono, activo, req.params.id, req.tenantId]
+        [nombre?.trim() ? toTitleCase(nombre) : null, licencia, telefono, activo, req.params.id, req.tenantId]
       )
       if (result.rows.length === 0) return res.status(404).json({ error: 'Conductor no encontrado' })
       res.json({ conductor: result.rows[0] })

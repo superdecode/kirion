@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Calendar, Download, PencilLine } from 'lucide-react'
+import { Calendar, Download, PencilLine, Settings2 } from 'lucide-react'
 import Header from '../../../core/components/layout/Header'
 import { useI18nStore } from '../../../core/stores/i18nStore'
 import { useToastStore } from '../../../core/stores/toastStore'
@@ -13,10 +13,10 @@ import ResumenPanel from '../productividad/ResumenPanel'
 import SurtidoresPanel from '../productividad/SurtidoresPanel'
 import ValidadoresPanel from '../productividad/ValidadoresPanel'
 import BonoPanel from '../productividad/BonoPanel'
-import ConfigPanel from '../productividad/ConfigPanel'
+import MetasModal from '../productividad/MetasModal'
 import CapturaModal from '../productividad/CapturaModal'
 
-const TABS = ['resumen', 'surtidores', 'validadores', 'bono', 'config']
+const TABS = ['surtidores', 'validadores', 'resumen', 'bono']
 const DATE_CLS = 'rounded-lg border border-warm-200 px-2.5 py-1.5 text-xs outline-none focus:border-primary-400'
 
 function presetsFor(today) {
@@ -35,12 +35,13 @@ export default function SurtidoProductividad() {
   const canEdit = hasPermission('surtido.productividad', 'actualizar')
   const today = getToday()
   const presets = presetsFor(today)
-  const [tab, setTab] = useState('resumen')
+  const [tab, setTab] = useState('surtidores')
   const [range, setRange] = useState({ key: 'thisWeek', from: presets[2].from, to: presets[2].to })
   const [capture, setCapture] = useState(null)
+  const [metas, setMetas] = useState(false)
 
   const surt = useQuery({ queryKey: ['sprod-surt', range.from, range.to], queryFn: () => getPickerReport(range.from, range.to), staleTime: 15 * 1000 })
-  const val = useQuery({ queryKey: ['sprod-val', range.from, range.to], queryFn: () => getValidatorReport(range.from, range.to), staleTime: 60 * 1000, retry: 0, enabled: tab !== 'config' && tab !== 'bono' })
+  const val = useQuery({ queryKey: ['sprod-val', range.from, range.to], queryFn: () => getValidatorReport(range.from, range.to), staleTime: 60 * 1000, retry: 0, enabled: tab !== 'bono' })
   const [bonoDate, setBonoDate] = useState(null)
   const bonoDay = bonoDate ?? range.to
   const bonoQuery = useQuery({ queryKey: ['sprod-bono', weekStart(bonoDay)], queryFn: () => getBono(bonoDay), staleTime: 15 * 1000, enabled: tab === 'bono' })
@@ -67,6 +68,7 @@ export default function SurtidoProductividad() {
 
   const actions = useMemo(() => (
     <div className="flex items-center gap-2">
+      {canEdit && <button type="button" className="btn-ghost inline-flex items-center gap-1.5 text-xs" onClick={() => setMetas(true)}><Settings2 size={14} /> {t('sprod.cfg.open')}</button>}
       {canEdit && <button type="button" className="btn-primary inline-flex items-center gap-1.5 text-xs" onClick={() => setCapture(range.to)}><PencilLine size={14} /> {t('sprod.captura.open')}</button>}
       <button type="button" className="btn-ghost inline-flex items-center gap-1.5 text-xs" disabled={!pickers && !validators} onClick={doExport}><Download size={14} /> {t('sprod.export')}</button>
     </div>
@@ -104,11 +106,11 @@ export default function SurtidoProductividad() {
           {tab === 'surtidores' && <SurtidoresPanel report={pickers} canEdit={canEdit} onEdit={setCapture} />}
           {tab === 'validadores' && <ValidadoresPanel report={validators} />}
           {tab === 'bono' && <BonoPanel bono={bonoQuery.data?.data} onShift={(d) => setBonoDate(addDaysKey(bonoDay, d))} />}
-          {tab === 'config' && <ConfigPanel canEdit={canEdit} />}
-          {(surt.isError || (val.isError && tab !== 'config')) && <p className="mt-3 text-center text-xs text-danger-600">{t('toast.error')}</p>}
+          {(surt.isError || val.isError) && <p className="mt-3 text-center text-xs text-danger-600">{t('toast.error')}</p>}
         </div>
       </div>
       {capture && <CapturaModal date={capture} onClose={() => setCapture(null)} />}
+      {metas && <MetasModal onClose={() => setMetas(false)} />}
     </div>
   )
 }

@@ -6,6 +6,8 @@ import { isDateKey, addDaysToKey, weekStartOf } from '../utils/valorAnadidoRepor
 import {
   DEFAULT_SETTINGS, normalizeSettings, scorePickerDay, buildPickerReport, buildValidatorReport, weeklyBono, metaPs, pisoPs,
 } from '../utils/surtidoProductividad.js'
+import { toTitleCase } from '../../../shared/utils/nameCase.js'
+
 
 const router = Router()
 const base = [authenticateToken, loadFullUser]
@@ -54,67 +56,62 @@ router.put('/config', ...base, edit, async (req, res) => {
   } catch (err) { serverError(res, 'config.put', err) }
 })
 
-// ── Surtidores ────────────────────────────────────────────────────────────────
-router.get('/pickers', ...base, view, async (req, res) => {
-  try {
-    const { rows } = await req.tQuery(
-      'SELECT id, nombre, tipo, participa_bono, activo FROM prod_pickers WHERE tenant_id = $1 ORDER BY activo DESC, nombre', [req.tenantId])
-    res.json({ success: true, data: rows })
-  } catch (err) { serverError(res, 'pickers.get', err) }
-})
+// ── Surtidores: OBC y cajas salen de la asignacion de surtidores a las ordenes ─────────
+const keyOf = (name) => String(name ?? '').trim().replace(/\s+/g, ' ').toUpperCase()
+const displayName = (name) => toTitleCase(name)
 
-function pickerBody(body) {
-  const nombre = String(body?.nombre ?? '').trim().slice(0, 120)
-  if (!nombre) return { error: 'El nombre es obligatorio' }
-  const tipo = body?.tipo === 'maquila' ? 'maquila' : 'interno'
-  return {
-    nombre, tipo,
-    participa_bono: tipo === 'maquila' ? false : body?.participa_bono !== false,
-    activo: body?.activo !== false,
-  }
+/** Ordenes asignadas por surtidor y dia (fecha de asignacion, sin canceladas) con sus cajas. */
+async function systemRows(req, from, to, tz) {
+  const { rows } = await req.tQuery(
+    `WITH ot AS (
+       SELECT outbound_order_no, surtidor_nombre, outbound_box_count,
+              (assigned_at AT TIME ZONE $4)::date AS dia
+         FROM pick_order_tracking
+        WHERE tenant_id = $1 AND surtidor_nombre IS NOT NULL AND status <> 'cancelled'
+          AND assigned_at >= ($2::date)::timestamp AT TIME ZONE $4
+          AND assigned_at < (($3::date) + 1)::timestamp AT TIME ZONE $4),
+     ses AS (
+       SELECT outbound_order_no, SUM(total_expected) AS esperadas
+         FROM pick_sessions
+        WHERE tenant_id = $1 AND outbound_order_no IN (SELECT outbound_order_no FROM ot)
+        GROUP BY outbound_order_no)
+     SELECT to_char(ot.dia, 'YYYY-MM-DD') AS fecha, MIN(ot.surtidor_nombre) AS picker,
+            COUNT(DISTINCT ot.outbound_order_no)::int AS obc,
+            COALESCE(SUM(COALESCE(ot.outbound_box_count, ses.esperadas, 0)), 0)::int AS cajas
+       FROM ot LEFT JOIN ses ON ses.outbound_order_no = ot.outbound_order_no
+      GROUP BY ot.dia, UPPER(TRIM(ot.surtidor_nombre))`,
+    [req.tenantId, from, to, tz])
+  return rows
 }
 
-router.post('/pickers', ...base, edit, async (req, res) => {
-  const p = pickerBody(req.body)
-  if (p.error) return fail(res, 400, p.error)
-  try {
-    const { rows } = await req.tQuery(
-      `INSERT INTO prod_pickers (tenant_id, nombre, tipo, participa_bono, activo) VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT (tenant_id, nombre) DO NOTHING RETURNING id, nombre, tipo, participa_bono, activo`,
-      [req.tenantId, p.nombre, p.tipo, p.participa_bono, p.activo])
-    if (rows.length === 0) return fail(res, 409, 'Ya existe un surtidor con ese nombre')
-    res.status(201).json({ success: true, data: rows[0] })
-  } catch (err) { serverError(res, 'pickers.post', err) }
-})
-
-router.put('/pickers/:id', ...base, edit, async (req, res) => {
-  const id = Number(req.params.id)
-  if (!Number.isInteger(id)) return fail(res, 400, 'Surtidor invalido')
-  const p = pickerBody(req.body)
-  if (p.error) return fail(res, 400, p.error)
-  try {
-    const { rows } = await req.tQuery(
-      `UPDATE prod_pickers SET nombre = $3, tipo = $4, participa_bono = $5, activo = $6
-        WHERE id = $1 AND tenant_id = $2 RETURNING id, nombre, tipo, participa_bono, activo`,
-      [id, req.tenantId, p.nombre, p.tipo, p.participa_bono, p.activo])
-    if (rows.length === 0) return fail(res, 404, 'Surtidor no encontrado')
-    res.json({ success: true, data: rows[0] })
-  } catch (err) {
-    if (err.code === '23505') return fail(res, 409, 'Ya existe un surtidor con ese nombre')
-    serverError(res, 'pickers.put', err)
-  }
-})
-
-// ── Captura diaria y reporte de surtidores ────────────────────────────────────
-async function pickerRows(req, from, to) {
+async function manualRows(req, from, to) {
   const { rows } = await req.tQuery(
-    `SELECT d.id, d.picker_id, to_char(d.fecha, 'YYYY-MM-DD') AS fecha, p.nombre AS picker, p.tipo, p.participa_bono,
-            d.obc, d.cajas, d.errores, d.horas_te::float AS horas_te, d.asistencia, d.observaciones
-       FROM prod_picker_daily d JOIN prod_pickers p ON p.id = d.picker_id AND p.tenant_id = d.tenant_id
-      WHERE d.tenant_id = $1 AND d.fecha BETWEEN $2 AND $3
-      ORDER BY d.fecha, p.nombre`,
-    [req.tenantId, from, to])
+    `SELECT surtidor_key, surtidor_nombre, to_char(fecha, 'YYYY-MM-DD') AS fecha, errores, asistencia, observaciones
+       FROM prod_picker_daily WHERE tenant_id = $1 AND fecha BETWEEN $2 AND $3`, [req.tenantId, from, to])
   return rows
+}
+
+async function goalRows(req, from, to) {
+  const { rows } = await req.tQuery(
+    `SELECT to_char(fecha, 'YYYY-MM-DD') AS fecha, meta_obc, meta_cajas FROM prod_day_goals
+      WHERE tenant_id = $1 AND fecha BETWEEN $2 AND $3`, [req.tenantId, from, to])
+  return new Map(rows.map((r) => [r.fecha, r]))
+}
+
+/** Une asignacion (sistema), captura (asistencia y errores) y meta del dia en una fila por surtidor y dia. */
+async function pickerRows(req, from, to) {
+  const tz = safeTz(req.fullUser?.zona_horaria)
+  const [sys, manual, goals] = await Promise.all([systemRows(req, from, to, tz), manualRows(req, from, to), goalRows(req, from, to)])
+  const merged = new Map()
+  for (const r of sys) merged.set(`${r.fecha}|${keyOf(r.picker)}`, { fecha: r.fecha, picker: displayName(r.picker), obc: r.obc, cajas: r.cajas, errores: 0, asistencia: 'Asistió', observaciones: null })
+  for (const m of manual) {
+    const k = `${m.fecha}|${m.surtidor_key}`
+    const base = merged.get(k) ?? { fecha: m.fecha, picker: displayName(m.surtidor_nombre), obc: 0, cajas: 0 }
+    merged.set(k, { ...base, errores: m.errores, asistencia: m.asistencia, observaciones: m.observaciones })
+  }
+  return [...merged.values()]
+    .map((r) => ({ ...r, id: `${r.fecha}|${keyOf(r.picker)}`, picker_key: keyOf(r.picker), meta_obc: goals.get(r.fecha)?.meta_obc ?? null, meta_cajas: goals.get(r.fecha)?.meta_cajas ?? null }))
+    .sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : a.picker.localeCompare(b.picker)))
 }
 
 router.get('/surtidores', ...base, view, async (req, res) => {
@@ -127,49 +124,74 @@ router.get('/surtidores', ...base, view, async (req, res) => {
   } catch (err) { serverError(res, 'surtidores', err) }
 })
 
-function dailyRow(raw) {
-  const picker_id = Number(raw?.picker_id)
-  const int = (v, max = 100000) => { const n = Number(v); return Number.isInteger(n) && n >= 0 && n <= max ? n : null }
-  const horas = Number(raw?.horas_te ?? 0)
-  const asistencia = raw?.asistencia ?? 'Asistió'
-  if (!Number.isInteger(picker_id) || !isDateKey(raw?.fecha)) return { error: 'Surtidor o fecha invalidos' }
-  const obc = int(raw?.obc ?? 0), cajas = int(raw?.cajas ?? 0), errores = int(raw?.errores ?? 0)
-  if (obc === null || cajas === null || errores === null) return { error: 'Ordenes, cajas y errores deben ser enteros mayores o iguales a 0' }
-  if (!Number.isFinite(horas) || horas < 0 || horas > 24) return { error: 'Las horas extra deben estar entre 0 y 24' }
-  if (!ASISTENCIA.includes(asistencia)) return { error: 'Asistencia invalida' }
-  return { picker_id, fecha: raw.fecha, obc, cajas, errores, horas_te: horas, asistencia, observaciones: String(raw?.observaciones ?? '').trim().slice(0, 500) || null }
+// Captura de un dia: meta del dia, y asistencia y errores por surtidor (OBC y cajas son solo lectura).
+router.get('/dia', ...base, view, async (req, res) => {
+  if (!isDateKey(req.query.fecha)) return fail(res, 400, 'Fecha invalida')
+  const fecha = req.query.fecha
+  try {
+    const settings = await loadSettings(req)
+    const rows = await pickerRows(req, fecha, fecha)
+    const { rows: roster } = await req.tQuery('SELECT nombre FROM pick_surtidores WHERE tenant_id = $1 AND activo = true ORDER BY nombre', [req.tenantId])
+    const known = new Set(rows.map((r) => r.picker_key))
+    const extra = roster.filter((p) => !known.has(keyOf(p.nombre)) && !known.add(keyOf(p.nombre)))
+      .map((p) => ({ picker: displayName(p.nombre), picker_key: keyOf(p.nombre), obc: 0, cajas: 0, errores: 0, asistencia: 'Asistió', observaciones: null }))
+    const goal = (await goalRows(req, fecha, fecha)).get(fecha) ?? null
+    res.json({ success: true, data: {
+      fecha, default_meta_obc: settings.meta_obc, default_meta_cajas: settings.meta_cajas,
+      meta_obc: goal?.meta_obc ?? null, meta_cajas: goal?.meta_cajas ?? null,
+      rows: [...rows, ...extra].sort((a, b) => a.picker.localeCompare(b.picker)).map((r) => ({
+        nombre: r.picker, obc: r.obc, cajas: r.cajas, errores: r.errores, asistencia: r.asistencia, observaciones: r.observaciones ?? '',
+      })),
+    } })
+  } catch (err) { serverError(res, 'dia.get', err) }
+})
+
+const goalValue = (v) => {
+  if (v === null || v === undefined || v === '') return { value: null }
+  const n = Number(v)
+  return Number.isInteger(n) && n > 0 && n <= 100000 ? { value: n } : { error: true }
 }
 
-router.put('/surtidores/captura', ...base, edit, async (req, res) => {
-  const items = Array.isArray(req.body?.rows) ? req.body.rows : null
-  if (!items || items.length === 0 || items.length > 200) return fail(res, 400, 'Envia entre 1 y 200 filas')
-  const parsed = items.map(dailyRow)
-  const bad = parsed.find((r) => r.error)
-  if (bad) return fail(res, 400, bad.error)
+router.put('/dia', ...base, edit, async (req, res) => {
+  const { fecha, rows } = req.body ?? {}
+  if (!isDateKey(fecha)) return fail(res, 400, 'Fecha invalida')
+  if (!Array.isArray(rows) || rows.length > 300) return fail(res, 400, 'Filas invalidas')
+  const obc = goalValue(req.body.meta_obc), cajas = goalValue(req.body.meta_cajas)
+  if (obc.error || cajas.error) return fail(res, 400, 'La meta debe ser un entero mayor a 0')
+  if ((obc.value === null) !== (cajas.value === null)) return fail(res, 400, 'Captura la meta de OBC y la de cajas, o deja ambas vacias')
+  const parsed = []
+  for (const r of rows) {
+    const nombre = toTitleCase(String(r?.nombre ?? '').slice(0, 120))
+    const errores = Number(r?.errores ?? 0)
+    const asistencia = r?.asistencia ?? 'Asistió'
+    if (!nombre) return fail(res, 400, 'Surtidor invalido')
+    if (!Number.isInteger(errores) || errores < 0 || errores > 10000) return fail(res, 400, 'Los errores deben ser un entero mayor o igual a 0')
+    if (!ASISTENCIA.includes(asistencia)) return fail(res, 400, 'Asistencia invalida')
+    parsed.push({ nombre, key: keyOf(nombre), errores, asistencia, observaciones: String(r?.observaciones ?? '').trim().slice(0, 500) || null })
+  }
   try {
     await req.tTransaction(async (client) => {
+      if (obc.value === null) await client.query('DELETE FROM prod_day_goals WHERE tenant_id = $1 AND fecha = $2', [req.tenantId, fecha])
+      else await client.query(
+        `INSERT INTO prod_day_goals (tenant_id, fecha, meta_obc, meta_cajas, updated_by) VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (tenant_id, fecha) DO UPDATE SET meta_obc = EXCLUDED.meta_obc, meta_cajas = EXCLUDED.meta_cajas, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+        [req.tenantId, fecha, obc.value, cajas.value, who(req)])
       for (const r of parsed) {
+        if (r.errores === 0 && r.asistencia === 'Asistió' && !r.observaciones) {
+          await client.query('DELETE FROM prod_picker_daily WHERE tenant_id = $1 AND fecha = $2 AND surtidor_key = $3', [req.tenantId, fecha, r.key])
+          continue
+        }
         await client.query(
-          `INSERT INTO prod_picker_daily (tenant_id, picker_id, fecha, obc, cajas, errores, horas_te, asistencia, observaciones, updated_by)
-           SELECT $1, p.id, $3, $4, $5, $6, $7, $8, $9, $10 FROM prod_pickers p WHERE p.id = $2 AND p.tenant_id = $1
-           ON CONFLICT (tenant_id, picker_id, fecha) DO UPDATE
-             SET obc = EXCLUDED.obc, cajas = EXCLUDED.cajas, errores = EXCLUDED.errores, horas_te = EXCLUDED.horas_te,
-                 asistencia = EXCLUDED.asistencia, observaciones = EXCLUDED.observaciones, updated_by = EXCLUDED.updated_by, updated_at = now()`,
-          [req.tenantId, r.picker_id, r.fecha, r.obc, r.cajas, r.errores, r.horas_te, r.asistencia, r.observaciones, who(req)])
+          `INSERT INTO prod_picker_daily (tenant_id, surtidor_key, surtidor_nombre, fecha, errores, asistencia, observaciones, updated_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           ON CONFLICT (tenant_id, fecha, surtidor_key) DO UPDATE
+             SET surtidor_nombre = EXCLUDED.surtidor_nombre, errores = EXCLUDED.errores, asistencia = EXCLUDED.asistencia,
+                 observaciones = EXCLUDED.observaciones, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+          [req.tenantId, r.key, r.nombre, fecha, r.errores, r.asistencia, r.observaciones, who(req)])
       }
     })
     res.json({ success: true, data: { saved: parsed.length } })
-  } catch (err) { serverError(res, 'captura', err) }
-})
-
-router.delete('/surtidores/captura/:id', ...base, edit, async (req, res) => {
-  const id = Number(req.params.id)
-  if (!Number.isInteger(id)) return fail(res, 400, 'Registro invalido')
-  try {
-    const { rowCount } = await req.tQuery('DELETE FROM prod_picker_daily WHERE id = $1 AND tenant_id = $2', [id, req.tenantId])
-    if (rowCount === 0) return fail(res, 404, 'Registro no encontrado')
-    res.json({ success: true })
-  } catch (err) { serverError(res, 'captura.delete', err) }
+  } catch (err) { serverError(res, 'dia.put', err) }
 })
 
 // ── Bono semanal (lunes a sabado) ─────────────────────────────────────────────
@@ -183,12 +205,12 @@ router.get('/bono', ...base, view, async (req, res) => {
     const byPicker = new Map()
     for (const r of rows) {
       const scored = { ...r, ...scorePickerDay(r, settings) }
-      const entry = byPicker.get(r.picker_id) ?? { picker_id: r.picker_id, picker: r.picker, participa_bono: r.participa_bono, days: [] }
+      const entry = byPicker.get(r.picker_key) ?? { picker: r.picker, days: [] }
       entry.days.push(scored)
-      byPicker.set(r.picker_id, entry)
+      byPicker.set(r.picker_key, entry)
     }
-    const people = [...byPicker.values()]
-      .map((e) => ({ picker_id: e.picker_id, picker: e.picker, ...weeklyBono(e.days, settings, { participa: e.participa_bono }) }))
+    const people = [...byPicker.entries()]
+      .map(([key, e]) => ({ picker_key: key, picker: e.picker, ...weeklyBono(e.days, settings) }))
       .sort((a, b) => b.bono - a.bono || a.picker.localeCompare(b.picker))
     res.json({ success: true, data: { from, to, people, total: Math.round(people.reduce((t, p) => t + p.bono, 0) * 100) / 100, paying: people.filter((p) => p.estatus === 'paga').length } })
   } catch (err) { serverError(res, 'bono', err) }

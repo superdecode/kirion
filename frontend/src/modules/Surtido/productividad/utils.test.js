@@ -33,7 +33,7 @@ describe('productividad utils', () => {
     expect(semaforoCounts([{ semaforo: 'verde' }, { semaforo: 'rojo' }, { semaforo: 'rojo' }, {}])).toEqual({ verde: 1, amarillo: 0, rojo: 2 })
   })
   it('export rows keep the report layout with a totals line', () => {
-    const picker = pickerExportRows({ rows: [{ fecha: '2026-12-18', picker: 'A', obc: 2, cajas: 9, ps: 5.6, meta_ps: 100, cumple: false, semaforo: 'rojo', ranking: 1, cajas_hora: 1.1, errores: 0, horas_te: 0, asistencia: 'Asistió' }], totals: { obc: 2, cajas: 9, ps: 5.6 } }, t)
+    const picker = pickerExportRows({ rows: [{ fecha: '2026-12-18', picker: 'A', obc: 2, cajas: 9, ps: 5.6, meta_ps: 100, cumple: false, semaforo: 'rojo', ranking: 1, cajas_hora: 1.1, errores: 0, asistencia: 'Asistió' }], totals: { obc: 2, cajas: 9, ps: 5.6 } }, t)
     expect(picker[0][0]).toBe('sprod.col.fecha')
     expect(picker[1].slice(0, 4)).toEqual(['18/12/2026', 'A', 2, 9])
     expect(picker.at(-1)).toEqual(['sprod.total', '', 2, 9, 5.6])

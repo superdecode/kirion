@@ -13,6 +13,8 @@ import {
   productivityByPersonDay, personOrders, buildDayView, buildWeekView, weekStartOf, addDaysToKey, isDateKey,
   completedForSummary, buildSummary,
 } from '../utils/valorAnadidoReports.js'
+import { toTitleCase } from '../../../shared/utils/nameCase.js'
+
 
 const router = Router()
 const base = [authenticateToken, loadFullUser]
@@ -175,7 +177,7 @@ router.get('/operators', ...base, requirePermission('valor_anadido.ordenes', 've
 })
 
 async function saveOperator(req, res, id) {
-  const nombre = String(req.body.nombre ?? '').trim().toLocaleUpperCase('es-MX')
+  const nombre = toTitleCase(String(req.body.nombre ?? ''))
   if (!nombre || nombre.length > 80) return fail(res, 400, 'Nombre de operador requerido')
   try {
     const { rows } = id
@@ -227,7 +229,7 @@ router.get('/teams', ...base, requirePermission('valor_anadido.ordenes', 'ver'),
 })
 
 async function saveTeam(req, res, teamId) {
-  const nombre = String(req.body.nombre ?? '').trim().toLocaleUpperCase('es-MX')
+  const nombre = toTitleCase(String(req.body.nombre ?? ''))
   if (!nombre || nombre.length > 80) return fail(res, 400, 'Nombre de equipo requerido')
   const parsed = normalizeMembers((req.body.operator_ids ?? []).map((id) => ({ id })))
   if (parsed.error) return fail(res, 400, 'Un equipo necesita al menos un integrante válido')

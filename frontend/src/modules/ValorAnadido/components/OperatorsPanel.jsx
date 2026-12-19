@@ -4,7 +4,7 @@ import { Edit3, Plus, Save, Trash2 } from 'lucide-react'
 import { useI18nStore } from '../../../core/stores/i18nStore'
 import { useToastStore } from '../../../core/stores/toastStore'
 import { createOperator, updateOperator, deactivateOperator } from '../services/valorAnadidoService'
-import CatalogCard, { useCatalogSearch, upper } from './CatalogCard'
+import CatalogCard, { useCatalogSearch } from './CatalogCard'
 import { apiErrorText } from '../utils/apiError'
 
 /** Operadores de etiquetado: catalogo propio, no se mezcla con los surtidores. */
@@ -36,7 +36,7 @@ export default function OperatorsPanel({ operators, teams, canCreate, canUpdate,
       createForm={(
         <div className="flex flex-col gap-2 sm:flex-row">
           <input className="input-field min-w-0 flex-1" placeholder={t('va.operators.name')} aria-label={t('va.operators.name')} maxLength={80} autoFocus
-            value={nombre} onChange={(e) => setNombre(upper(e.target.value))} onKeyDown={(e) => e.key === 'Enter' && submitNew()} />
+            value={nombre} onChange={(e) => setNombre(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submitNew()} />
           <button type="button" className="btn-primary inline-flex items-center justify-center gap-1.5 whitespace-nowrap" disabled={!nombre.trim() || add.isPending} onClick={submitNew}>
             <Plus size={14} /> {t('va.operators.add')}
           </button>
@@ -52,7 +52,7 @@ export default function OperatorsPanel({ operators, teams, canCreate, canUpdate,
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary-100 text-xs font-bold text-primary-700">{op.nombre[0]}</span>
               {isEditing ? (
                 <input className="input-field min-w-0 max-w-sm flex-1 text-sm" autoFocus aria-label={t('va.operators.name')} value={editing.nombre}
-                  onChange={(e) => setEditing({ id: op.id, nombre: upper(e.target.value) })}
+                  onChange={(e) => setEditing({ id: op.id, nombre: e.target.value })}
                   onKeyDown={(e) => { if (e.key === 'Enter') submitEdit(); if (e.key === 'Escape') setEditing(null) }} />
               ) : (
                 <span className="min-w-0">

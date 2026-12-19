@@ -440,17 +440,17 @@ function SurtidoresModal({ isOpen, onClose, canUpdate, canDelete }) {
                       className="min-w-0 flex-1 bg-transparent text-sm font-medium text-warm-800 outline-none placeholder:text-warm-300"
                       placeholder={t('surtido.ordenes.surtidor_name')}
                       value={nombre}
-                      onChange={e => setNombre(e.target.value.toLocaleUpperCase('es-MX'))}
+                      onChange={e => setNombre(e.target.value)}
                       onKeyDown={e => {
                         if (e.key === 'Enter' && nombre.trim()) {
-                          addMut.mutate({ nombre: nombre.trim().toLocaleUpperCase('es-MX') })
+                          addMut.mutate({ nombre: nombre.trim() })
                         }
                       }}
                     />
                   </div>
                   <button
                     className="btn-primary inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
-                    onClick={() => addMut.mutate({ nombre: nombre.trim().toLocaleUpperCase('es-MX') })}
+                    onClick={() => addMut.mutate({ nombre: nombre.trim() })}
                     disabled={!nombre.trim() || addMut.isPending}
                   >
                     {addMut.isPending ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
@@ -474,10 +474,10 @@ function SurtidoresModal({ isOpen, onClose, canUpdate, canDelete }) {
                   <input
                     className="input-field min-w-[18rem] flex-1 text-sm"
                     value={editingName}
-                    onChange={(e) => setEditingName(e.target.value.toLocaleUpperCase('es-MX'))}
+                    onChange={(e) => setEditingName(e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' && editingName.trim()) {
-                        updateMut.mutate({ id: s.id, nombre: editingName.trim().toLocaleUpperCase('es-MX') })
+                        updateMut.mutate({ id: s.id, nombre: editingName.trim() })
                       }
                     }}
                     autoFocus
@@ -491,7 +491,7 @@ function SurtidoresModal({ isOpen, onClose, canUpdate, canDelete }) {
                   editingId === s.id ? (
                     <button
                       className="rounded-lg p-2 text-primary-600 hover:bg-primary-50"
-                      onClick={() => updateMut.mutate({ id: s.id, nombre: editingName.trim().toLocaleUpperCase('es-MX') })}
+                      onClick={() => updateMut.mutate({ id: s.id, nombre: editingName.trim() })}
                       disabled={!editingName.trim() || updateMut.isPending}
                     >
                       <Save size={14} />

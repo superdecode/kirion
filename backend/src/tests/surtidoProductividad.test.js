@@ -78,7 +78,7 @@ describe('ranking and reports', () => {
 })
 
 describe('weeklyBono', () => {
-  const day = (fecha, ps, extra = {}) => ({ fecha, ps, factor: dayFactor(fecha, S), pago_productividad: 20, horas_te: 0, asistencia: 'Asistió', ...extra })
+  const day = (fecha, ps, extra = {}) => ({ fecha, ps, factor: dayFactor(fecha, S), piso_ps: 79 * dayFactor(fecha, S), pago_productividad: 20, asistencia: 'Asistió', ...extra })
   it('pays productivity plus the closing bag, capped by the weekly limit', () => {
     const r = weeklyBono([day('2026-12-14', 120), day('2026-12-15', 110)], S)
     expect(r.estatus).toBe('paga')
@@ -93,10 +93,23 @@ describe('weeklyBono', () => {
     expect(weeklyBono([], S).estatus).toBe('sin_captura')
     expect(weeklyBono([day('2026-12-14', 120)], S, { participa: false }).bono).toBe(0)
   })
-  it('divides the saturday PS by its factor in the average and counts TE only above the piso', () => {
-    const sat = day('2026-12-19', 45, { horas_te: 2 })
+  it('divides the saturday PS by its factor in the average and pays the closing bag only at or above the piso', () => {
+    const sat = day('2026-12-19', 45)
     expect(weeklyBono([sat], S).ps_promedio).toBe(90)
-    expect(weeklyBono([day('2026-12-14', 100, { horas_te: 3 })], S).compromiso).toBe(10 + 30)
-    expect(weeklyBono([day('2026-12-14', 50, { horas_te: 3 })], S).compromiso).toBe(10)
+    expect(weeklyBono([day('2026-12-14', 100, { piso_ps: 79 })], S).compromiso).toBe(10)
+    expect(weeklyBono([day('2026-12-14', 50, { piso_ps: 79 })], S).compromiso).toBe(0)
+  })
+})
+
+describe('meta del dia', () => {
+  it('uses the day goal and keeps the piso proportional', () => {
+    const r = scorePickerDay({ fecha: '2026-12-14', obc: 12, cajas: 200, errores: 0, meta_obc: 12, meta_cajas: 200 }, S)
+    expect(r.meta_ps).toBe(51)
+    expect(r.piso_ps).toBe(Math.round(79 * (51 / 100)))
+    expect(r.meta_obc_dia).toBe(12)
+    expect(r.semaforo).toBe('verde')
+  })
+  it('falls back to the configured goal when the day has none', () => {
+    expect(scorePickerDay({ fecha: '2026-12-14', obc: 1, cajas: 1, errores: 0 }, S).meta_ps).toBe(100)
   })
 })

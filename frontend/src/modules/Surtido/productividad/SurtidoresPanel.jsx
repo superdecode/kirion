@@ -30,8 +30,7 @@ export default function SurtidoresPanel({ report, canEdit, onEdit }) {
               <th className={`${TH} text-right`}>{t('sprod.col.ps')}</th><th className={`${TH} text-right`}>{t('sprod.col.meta')}</th>
               <th className={TH}>{t('sprod.col.cumple')}</th><th className={TH}>{t('sprod.col.semaforo')}</th>
               <th className={`${TH} text-center`}>{t('sprod.col.ranking')}</th><th className={`${TH} text-right`}>{t('sprod.col.cajasHora')}</th>
-              <th className={`${TH} text-right`}>{t('sprod.col.errores')}</th><th className={`${TH} text-right`}>{t('sprod.col.te')}</th>
-              <th className={TH}>{t('sprod.col.asistencia')}</th>{canEdit && <th className={TH} />}
+              <th className={`${TH} text-right`}>{t('sprod.col.errores')}</th><th className={TH}>{t('sprod.col.asistencia')}</th>{canEdit && <th className={TH} />}
             </tr>
           </thead>
           <tbody className="divide-y divide-warm-50">
@@ -49,7 +48,6 @@ export default function SurtidoresPanel({ report, canEdit, onEdit }) {
                 <td className={`${TD} text-center font-bold tabular-nums`}>{r.ranking}</td>
                 <td className={`${TD} text-right tabular-nums`}>{num(r.cajas_hora, 1)}</td>
                 <td className={`${TD} text-right tabular-nums`}>{num(r.errores)}</td>
-                <td className={`${TD} text-right tabular-nums`}>{num(r.horas_te, 1)}</td>
                 <td className={`${TD} text-warm-500`}>{r.asistencia}</td>
                 {canEdit && <td className={TD}><button type="button" aria-label={t('sprod.edit')} className="rounded-md p-1 text-warm-300 hover:text-primary-600" onClick={() => onEdit(r.fecha)}><Pencil size={13} /></button></td>}
               </tr>
@@ -62,12 +60,13 @@ export default function SurtidoresPanel({ report, canEdit, onEdit }) {
                 <td className={`${TD} text-right tabular-nums`}>{num(totals.obc)}</td>
                 <td className={`${TD} text-right tabular-nums`}>{num(totals.cajas)}</td>
                 <td className={`${TD} text-right tabular-nums`}>{num(totals.ps, 1)}</td>
-                <td className={TD} colSpan={canEdit ? 4 : 3} /><td className={`${TD} text-right tabular-nums`}>{num(totals.errores)}</td><td className={TD} colSpan={canEdit ? 3 : 2} />
+                <td className={TD} colSpan={canEdit ? 4 : 3} /><td className={`${TD} text-right tabular-nums`}>{num(totals.errores)}</td><td className={TD} colSpan={canEdit ? 2 : 1} />
               </tr>
             </tfoot>
           )}
         </table>
       </div>
+      <p className="border-t border-warm-100 px-4 py-2 text-[11px] text-warm-400">{t('sprod.surtNote')}</p>
     </div>
   )
 }

@@ -2,6 +2,8 @@ import { Router } from 'express'
 import bcrypt from 'bcryptjs'
 import { authenticateToken, loadFullUser, auditLog } from '../../shared/middleware/auth.js'
 import { requirePermission } from '../../shared/middleware/permissions.js'
+import { toTitleCase } from '../../shared/utils/nameCase.js'
+
 
 const router = Router()
 
@@ -51,7 +53,7 @@ router.post('/',
         `INSERT INTO usuarios (codigo, nombre_completo, email, password_hash, rol_id, estado, tenant_id)
          VALUES ($1, $2, $3, $4, $5, $6, $7)
          RETURNING id, codigo, nombre_completo, email, rol_id, estado`,
-        [codigo, nombre_completo, email.toLowerCase().trim(), passwordHash, rol_id || null, estado || 'ACTIVO', req.tenantId]
+        [codigo, toTitleCase(nombre_completo), email.toLowerCase().trim(), passwordHash, rol_id || null, estado || 'ACTIVO', req.tenantId]
       )
 
       const created = result.rows[0]
@@ -100,7 +102,7 @@ router.put('/:id',
       const { nombre_completo, email, rol_id, estado, password } = req.body
 
       let updateQuery = `UPDATE usuarios SET nombre_completo = $1, email = $2, rol_id = $3, estado = $4`
-      let params = [nombre_completo, email?.toLowerCase().trim(), rol_id, estado]
+      let params = [toTitleCase(nombre_completo), email?.toLowerCase().trim(), rol_id, estado]
 
       if (password) {
         const passwordHash = await bcrypt.hash(password, 10)

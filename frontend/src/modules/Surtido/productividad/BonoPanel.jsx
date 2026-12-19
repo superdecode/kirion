@@ -26,13 +26,13 @@ export default function BonoPanel({ bono, onShift }) {
               <th className={TH}>{t('sprod.col.surtidor')}</th><th className={`${TH} text-right`}>{t('sprod.bono.bono')}</th><th className={TH}>{t('sprod.col.estatus')}</th>
               <th className={`${TH} text-right`}>{t('sprod.bono.psPromedio')}</th><th className={`${TH} text-right`}>{t('sprod.bono.productividad')}</th>
               <th className={`${TH} text-right`}>{t('sprod.bono.compromiso')}</th><th className={`${TH} text-right`}>{t('sprod.bono.dias')}</th>
-              <th className={`${TH} text-right`}>{t('sprod.bono.faltas')}</th><th className={`${TH} text-right`}>{t('sprod.col.te')}</th>
+              <th className={`${TH} text-right`}>{t('sprod.bono.faltas')}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-warm-50">
-            {people.length === 0 && <EmptyRow cols={9} text={t('sprod.empty.bono')} />}
+            {people.length === 0 && <EmptyRow cols={8} text={t('sprod.empty.bono')} />}
             {people.map((p) => (
-              <tr key={p.picker_id} className="table-row">
+              <tr key={p.picker_key} className="table-row">
                 <td className={`${TD} font-semibold text-warm-800`}>{p.picker}</td>
                 <td className={`${TD} text-right font-bold tabular-nums`}>${num(p.bono, 2)}</td>
                 <td className={TD}><span className={`inline-block rounded-md px-2 py-0.5 text-[10px] font-bold ${ESTATUS_CLS[p.estatus] ?? 'bg-danger-100 text-danger-700'}`}>{t(`sprod.estatus.${p.estatus}`)}</span></td>
@@ -41,7 +41,6 @@ export default function BonoPanel({ bono, onShift }) {
                 <td className={`${TD} text-right tabular-nums`}>${num(p.compromiso, 2)}</td>
                 <td className={`${TD} text-right tabular-nums`}>{p.dias_trabajados}</td>
                 <td className={`${TD} text-right tabular-nums`}>{p.faltas}</td>
-                <td className={`${TD} text-right tabular-nums`}>{num(p.horas_te, 1)}</td>
               </tr>
             ))}
           </tbody>

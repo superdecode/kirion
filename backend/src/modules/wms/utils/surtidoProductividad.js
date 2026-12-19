@@ -15,7 +15,6 @@ export const DEFAULT_SETTINGS = Object.freeze({
   pago_ps: 1,              // MXN por PS entre piso y meta
   pago_ps_acel: 3,         // MXN por PS arriba de la meta
   bolsa_cierre: 10,        // MXN por surtidor presente y dia
-  pago_hora_te: 10,        // MXN por hora de tiempo extra
   candado_semanal: 80,     // promedio semanal minimo de PS para cobrar bono
   tope_semanal: 1500,      // MXN maximo por surtidor y semana
   horas_turno: 8,          // para cajas por hora
@@ -53,18 +52,24 @@ export function dayFactor(dateKey, s) {
 /** Puntos, cumplimiento, semaforo y pago por productividad de un surtidor en un dia. */
 export function scorePickerDay(row, s) {
   const factor = dayFactor(row.fecha, s)
+  // La meta del dia (OBC y cajas) puede ajustarse por fecha; el piso conserva su proporcion con la meta configurada.
+  const dayMetaObc = Number(row.meta_obc) > 0 ? Number(row.meta_obc) : s.meta_obc
+  const dayMetaCajas = Number(row.meta_cajas) > 0 ? Number(row.meta_cajas) : s.meta_cajas
+  const baseMeta = metaPs(s)
+  const dayMeta = Math.round(dayMetaObc * s.peso_obc + dayMetaCajas * s.peso_caja)
+  const ratio = baseMeta > 0 ? dayMeta / baseMeta : 1
   const obc = Number(row.obc) || 0
   const cajas = Number(row.cajas) || 0
   const errores = Number(row.errores) || 0
   const ps = round(obc * s.peso_obc + cajas * s.peso_caja - errores * s.desc_error)
-  const meta = metaPs(s) * factor
-  const piso = pisoPs(s) * factor
+  const meta = dayMeta * factor
+  const piso = Math.round(pisoPs(s) * ratio) * factor
   const tope = s.tope_ps * factor
   const semaforo = ps >= meta ? 'verde' : ps >= piso ? 'amarillo' : 'rojo'
   const pagoBase = Math.min(Math.max(ps - piso, 0), Math.max(meta - piso, 0)) * s.pago_ps
   const pagoAcel = Math.min(Math.max(ps - meta, 0), Math.max(tope - meta, 0)) * s.pago_ps_acel
   return {
-    factor, ps, meta_ps: round(meta), piso_ps: round(piso),
+    factor, ps, meta_ps: round(meta), piso_ps: round(piso), meta_obc_dia: dayMetaObc, meta_cajas_dia: dayMetaCajas,
     cumplimiento: meta > 0 ? round(ps / meta, 4) : 0,
     semaforo, cumple: ps >= meta,
     cajas_hora: s.horas_turno * factor > 0 ? round(cajas / (s.horas_turno * factor), 3) : 0,
@@ -116,21 +121,17 @@ export function buildValidatorReport(rows, s) {
 
 /**
  * Bono semanal estimado de un surtidor. `days` son sus dias ya puntuados de la semana
- * ({ fecha, ps, factor, pago_productividad, horas_te, asistencia }). Reglas del Excel: candado por promedio
- * de PS equivalente (el sabado se divide entre su factor), falta injustificada = 0, tope semanal.
- * La bolsa de cierre se paga por dia trabajado.
+ * ({ fecha, ps, factor, piso_ps, pago_productividad, asistencia }). Reglas del Excel: candado por promedio
+ * de PS equivalente (el sabado se divide entre su factor), falta injustificada = sin bono, tope semanal.
+ * La bolsa de cierre se paga por dia trabajado que alcanza el piso.
  */
 export function weeklyBono(days, s, { participa = true } = {}) {
   const worked = days.filter((d) => d.asistencia !== 'Falta injustificada' && d.asistencia !== 'Falta justificada' && d.asistencia !== 'Descanso')
   const faltas = days.filter((d) => d.asistencia === 'Falta injustificada').length
   const avg = worked.length > 0 ? worked.reduce((t, d) => t + d.ps / d.factor, 0) / worked.length : 0
   const productividad = round(worked.reduce((t, d) => t + d.pago_productividad, 0))
-  const compromiso = round(worked.reduce((t, d) => {
-    const piso = pisoPs(s) * d.factor
-    const cierre = s.bolsa_cierre
-    const te = d.ps >= piso ? (Number(d.horas_te) || 0) * s.pago_hora_te : 0
-    return t + cierre + te
-  }, 0))
+  // Bolsa de cierre por dia trabajado y con el piso alcanzado.
+  const compromiso = round(worked.reduce((t, d) => t + (d.ps >= (d.piso_ps ?? pisoPs(s) * d.factor) ? s.bolsa_cierre : 0), 0))
   let estatus = 'paga'
   if (!participa) estatus = 'no_participa'
   else if (days.length === 0) estatus = 'sin_captura'
@@ -140,6 +141,5 @@ export function weeklyBono(days, s, { participa = true } = {}) {
   return {
     estatus, bono, productividad, compromiso, faltas,
     dias_trabajados: worked.length, ps_promedio: round(avg, 3),
-    horas_te: round(days.reduce((t, d) => t + (Number(d.horas_te) || 0), 0), 2),
   }
 }

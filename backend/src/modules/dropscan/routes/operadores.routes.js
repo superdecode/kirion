@@ -3,6 +3,8 @@ import bcrypt from 'bcryptjs'
 import { query, getClient } from '../../../config/database.js'
 import { authenticateToken, loadFullUser, auditLog } from '../../../shared/middleware/auth.js'
 import { requirePermission } from '../../../shared/middleware/permissions.js'
+import { toTitleCase } from '../../../shared/utils/nameCase.js'
+
 
 const router = Router()
 
@@ -167,7 +169,7 @@ router.post('/',
         `INSERT INTO usuarios_internos (nombre, pin_hash, activo, created_by, tenant_id)
          VALUES ($1, $2, $3, $4, $5)
          RETURNING id, nombre, activo, created_at, updated_at`,
-        [nombre.trim(), pin_hash, activo !== false, req.user.id, req.tenantId]
+        [toTitleCase(nombre), pin_hash, activo !== false, req.user.id, req.tenantId]
       )
 
       await logEvent('USUARIO_CREADO', result.rows[0].id, nombre.trim(), req)
@@ -209,7 +211,7 @@ router.put('/:id',
       const values = []
       let idx = 1
 
-      if (nombre !== undefined) { fields.push(`nombre = $${idx++}`); values.push(nombre.trim()) }
+      if (nombre !== undefined) { fields.push(`nombre = $${idx++}`); values.push(toTitleCase(nombre)) }
       if (activo !== undefined) { fields.push(`activo = $${idx++}`); values.push(activo) }
       fields.push(`updated_by = $${idx++}`); values.push(req.user.id)
 

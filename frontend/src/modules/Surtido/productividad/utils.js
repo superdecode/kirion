@@ -57,8 +57,8 @@ const dmy = (key) => (key ? `${key.slice(8)}/${key.slice(5, 7)}/${key.slice(0, 4
 
 /** Filas del Excel de surtidores, con el formato del reporte "Productividad diaria - Surtido". */
 export function pickerExportRows(report, t) {
-  const head = [t('sprod.col.fecha'), t('sprod.col.colaborador'), 'OBC', t('sprod.col.cajas'), t('sprod.col.ps'), t('sprod.col.meta'), t('sprod.col.cumple'), t('sprod.col.semaforo'), t('sprod.col.ranking'), t('sprod.col.cajasHora'), t('sprod.col.errores'), t('sprod.col.te'), t('sprod.col.asistencia')]
-  const body = report.rows.map((r) => [dmy(r.fecha), r.picker, r.obc, r.cajas, r.ps, r.meta_ps, t(r.cumple ? 'sprod.si' : 'sprod.no'), t(`sprod.sem.${r.semaforo}`), r.ranking, r.cajas_hora, r.errores, r.horas_te, r.asistencia])
+  const head = [t('sprod.col.fecha'), t('sprod.col.colaborador'), 'OBC', t('sprod.col.cajas'), t('sprod.col.ps'), t('sprod.col.meta'), t('sprod.col.cumple'), t('sprod.col.semaforo'), t('sprod.col.ranking'), t('sprod.col.cajasHora'), t('sprod.col.errores'), t('sprod.col.asistencia')]
+  const body = report.rows.map((r) => [dmy(r.fecha), r.picker, r.obc, r.cajas, r.ps, r.meta_ps, t(r.cumple ? 'sprod.si' : 'sprod.no'), t(`sprod.sem.${r.semaforo}`), r.ranking, r.cajas_hora, r.errores, r.asistencia])
   return [head, ...body, [], [t('sprod.total'), '', report.totals.obc, report.totals.cajas, report.totals.ps]]
 }
 
@@ -70,7 +70,7 @@ export function validatorExportRows(report, metaCajas, t) {
 }
 
 export function bonoExportRows(bono, t) {
-  const head = [t('sprod.col.surtidor'), t('sprod.bono.bono'), t('sprod.col.estatus'), t('sprod.bono.psPromedio'), t('sprod.bono.productividad'), t('sprod.bono.compromiso'), t('sprod.bono.dias'), t('sprod.bono.faltas'), t('sprod.col.te')]
-  const body = bono.people.map((p) => [p.picker, p.bono, t(`sprod.estatus.${p.estatus}`), p.ps_promedio, p.productividad, p.compromiso, p.dias_trabajados, p.faltas, p.horas_te])
+  const head = [t('sprod.col.surtidor'), t('sprod.bono.bono'), t('sprod.col.estatus'), t('sprod.bono.psPromedio'), t('sprod.bono.productividad'), t('sprod.bono.compromiso'), t('sprod.bono.dias'), t('sprod.bono.faltas')]
+  const body = bono.people.map((p) => [p.picker, p.bono, t(`sprod.estatus.${p.estatus}`), p.ps_promedio, p.productividad, p.compromiso, p.dias_trabajados, p.faltas])
   return [[`${dmy(bono.from)} - ${dmy(bono.to)}`], head, ...body, [], [t('sprod.total'), bono.total]]
 }
