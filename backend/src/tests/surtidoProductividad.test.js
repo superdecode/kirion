@@ -24,25 +24,25 @@ describe('settings', () => {
 describe('scorePickerDay (values taken from the workbook rows)', () => {
   // 2026-12-14 es lunes; 2026-12-19 es sabado.
   it('Moises 37 OBC 575 cajas = 152.25 PS, verde, pays 177.75 like the workbook', () => {
-    const r = scorePickerDay({ fecha: '2026-12-14', obc: 37, cajas: 575, errores: 0 }, S)
+    const r = scorePickerDay({ fecha: '2026-12-14', obc: 37, cajas: 575, errores: 0, meta_obc: 23, meta_cajas: 400 }, S)
     expect(r.ps).toBe(152.25)
     expect(r.semaforo).toBe('verde')
     expect(r.pago_productividad).toBeCloseTo(177.75, 2)
   })
   it('amarillo between piso and meta and rojo below piso', () => {
-    expect(scorePickerDay({ fecha: '2026-12-14', obc: 18, cajas: 400, errores: 0 }, S).semaforo).toBe('amarillo')
-    expect(scorePickerDay({ fecha: '2026-12-14', obc: 5, cajas: 100, errores: 0 }, S).semaforo).toBe('rojo')
+    expect(scorePickerDay({ fecha: '2026-12-14', obc: 18, cajas: 400, errores: 0, meta_obc: 23, meta_cajas: 400 }, S).semaforo).toBe('amarillo')
+    expect(scorePickerDay({ fecha: '2026-12-14', obc: 5, cajas: 100, errores: 0, meta_obc: 23, meta_cajas: 400 }, S).semaforo).toBe('rojo')
   })
   it('errors subtract PS and saturday halves meta, piso and tope', () => {
-    expect(scorePickerDay({ fecha: '2026-12-14', obc: 10, cajas: 100, errores: 2 }, S).ps).toBe(24.5)
+    expect(scorePickerDay({ fecha: '2026-12-14', obc: 10, cajas: 100, errores: 2, meta_obc: 23, meta_cajas: 400 }, S).ps).toBe(24.5)
     expect(dayFactor('2026-12-19', S)).toBe(0.5)
-    const sat = scorePickerDay({ fecha: '2026-12-19', obc: 12, cajas: 200, errores: 0 }, S)
+    const sat = scorePickerDay({ fecha: '2026-12-19', obc: 12, cajas: 200, errores: 0, meta_obc: 23, meta_cajas: 400 }, S)
     expect(sat.meta_ps).toBe(50)
     expect(sat.semaforo).toBe('verde')
   })
   it('pays nothing below piso and caps at tope', () => {
-    expect(scorePickerDay({ fecha: '2026-12-14', obc: 5, cajas: 100, errores: 0 }, S).pago_productividad).toBe(0)
-    const huge = scorePickerDay({ fecha: '2026-12-14', obc: 200, cajas: 5000, errores: 0 }, S)
+    expect(scorePickerDay({ fecha: '2026-12-14', obc: 5, cajas: 100, errores: 0, meta_obc: 23, meta_cajas: 400 }, S).pago_productividad).toBe(0)
+    const huge = scorePickerDay({ fecha: '2026-12-14', obc: 200, cajas: 5000, errores: 0, meta_obc: 23, meta_cajas: 400 }, S)
     expect(huge.pago_productividad).toBeCloseTo(21 + 80 * 3, 1)
   })
 })
