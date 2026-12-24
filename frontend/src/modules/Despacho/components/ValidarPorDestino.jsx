@@ -1996,17 +1996,15 @@ export default function ValidarPorDestino({ folioId }) {
                       ? 'border-success-200 bg-gradient-to-br from-success-50/60 via-white to-white'
                       : 'border-warm-200/90 bg-white hover:border-primary-100 hover:shadow-[0_14px_28px_-18px_rgba(37,99,235,0.3)]'
                   }`}>
-                    {Number(order.surtido_validadas) > 0 && (
-                      <button
-                        type="button"
-                        onClick={(event) => { event.stopPropagation(); setSurtidoObc(order.outbound_order_no) }}
-                        title={t('desp.surtidoVal.open')}
-                        aria-label={`${t('desp.surtidoVal.open')} ${order.outbound_order_no}`}
-                        className="absolute right-2 top-2.5 p-0.5 text-warm-300 transition-colors hover:text-primary-600"
-                      >
-                        <ChevronRight className="h-4 w-4" />
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={(event) => { event.stopPropagation(); setSurtidoObc(order.outbound_order_no) }}
+                      title={t('desp.surtidoVal.open')}
+                      aria-label={`${t('desp.surtidoVal.open')} ${order.outbound_order_no}`}
+                      className="absolute right-2 top-2.5 p-0.5 text-warm-300 transition-colors hover:text-primary-600"
+                    >
+                      <ChevronRight className="h-4 w-4" />
+                    </button>
                     {/* OBC — full code, own row */}
                     <button
                       type="button"

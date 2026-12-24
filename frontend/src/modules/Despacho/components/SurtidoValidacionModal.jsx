@@ -174,7 +174,15 @@ export default function SurtidoValidacionModal({ obc, despachoCodes = [], onClos
           )}
 
           <div className="overflow-x-auto rounded-xl border border-warm-100">
-            {tab === 'validation' && (
+            {tab === 'validation' && validations.length === 0 && (
+              <div role="status" className="flex flex-col items-center gap-2 px-4 py-10 text-center">
+                <ScanBarcode className="h-8 w-8 text-warning-500" />
+                <p className="text-sm font-bold text-warm-800">{t('desp.surtidoVal.notYetTitle')}</p>
+                <p className="max-w-sm text-xs text-warm-500">{t('desp.surtidoVal.notYetBody').replace('{tab}', t('desp.surtidoVal.tab.system'))}</p>
+              </div>
+            )}
+
+            {tab === 'validation' && validations.length > 0 && (
               <table className="w-full text-[11px]">
                 <thead className="sticky top-0 border-b border-warm-100 bg-warm-50">
                   <tr>
