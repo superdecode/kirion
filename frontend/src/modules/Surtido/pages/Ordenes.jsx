@@ -1556,9 +1556,24 @@ export default function Ordenes() {
     })
   }
 
+  // Cajas de la OBC segun el WMS: se mandan al asignar o cambiar estatus para que cuenten en productividad
+  // aunque la orden no pase por validacion (traspaleo).
+  const boxOf = (obc) => {
+    const r = wmsMap[obc]
+    const n = Number(r?.outboundBoxCount ?? r?.packageCount)
+    return Number.isInteger(n) && n > 0 ? n : null
+  }
+  const boxFieldFor = (obc) => { const n = boxOf(obc); return n ? { outbound_box_count: n } : {} }
+  const boxCountsFor = (obcs) => {
+    const counts = {}
+    for (const obc of obcs) { const n = boxOf(obc); if (n) counts[obc] = n }
+    return Object.keys(counts).length ? { box_counts: counts } : {}
+  }
+
   const assignMut = useMutation({
     mutationFn: ({ obc, surtidorId }) => upsertOrderTracking(obc, {
       surtidor_id: surtidorId,
+      ...boxFieldFor(obc),
       ...(!surtidorId ? { status: 'pending_assignment' } : {}),
     }),
     onMutate: ({ obc, surtidorId }) => {
@@ -1636,6 +1651,7 @@ export default function Ordenes() {
     mutationFn: ({ obcs, surtidorId }) => bulkUpsertOrderTracking({
       obcs,
       surtidor_id: surtidorId,
+      ...boxCountsFor(obcs),
       ...(!surtidorId ? { status: 'pending_assignment' } : {}),
     }),
     onMutate: ({ obcs, surtidorId }) => {
@@ -1674,12 +1690,14 @@ export default function Ordenes() {
       if (obcs.length === 1) {
         return upsertOrderTracking(obcs[0], {
           status,
+          ...boxFieldFor(obcs[0]),
           ...(notes !== undefined ? { notes } : {}),
         })
       }
       return bulkUpsertOrderTracking({
         obcs,
         status,
+        ...boxCountsFor(obcs),
         ...(notes !== undefined ? { notes } : {}),
       })
     },

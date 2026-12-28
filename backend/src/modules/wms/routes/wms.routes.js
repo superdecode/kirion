@@ -3256,7 +3256,7 @@ router.post('/order-tracking/bulk',
   requirePermission('surtido.ordenes', 'actualizar'),
   async (req, res) => {
     try {
-      const { obcs, surtidor_id, status, notes } = req.body
+      const { obcs, surtidor_id, status, notes, box_counts } = req.body
       if (!Array.isArray(obcs) || obcs.length === 0) {
         return res.status(400).json({ success: false, error: 'Lista de órdenes (obcs) es requerida' })
       }
@@ -3413,6 +3413,24 @@ router.post('/order-tracking/bulk',
             params
           )
           updated.push(...resUpdate.rows)
+        }
+
+        // Cajas de la OBC (traspaleo y demas ordenes que no pasan por validacion): se guardan al asignar o
+        // cambiar el estatus para que la productividad las cuente. Solo se llenan cuando aun no hay conteo.
+        if (txTrackingColumns.has('outbound_box_count') && box_counts && typeof box_counts === 'object') {
+          const boxObcs = []
+          const boxQty = []
+          for (const obc of processableObcs) {
+            const n = Number(box_counts[obc])
+            if (Number.isInteger(n) && n > 0 && n <= 100000) { boxObcs.push(obc); boxQty.push(n) }
+          }
+          if (boxObcs.length > 0) {
+            await client.query(
+              `UPDATE pick_order_tracking t SET outbound_box_count = v.qty
+                 FROM unnest($2::text[], $3::int[]) AS v(obc, qty)
+                WHERE t.tenant_id = $1 AND t.outbound_order_no = v.obc AND t.outbound_box_count IS NULL`,
+              [req.tenantId, boxObcs, boxQty])
+          }
         }
 
         if (requestedStatus !== undefined) {

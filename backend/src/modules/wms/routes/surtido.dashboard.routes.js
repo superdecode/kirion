@@ -122,6 +122,7 @@ router.get('/',
                      AND ps_stats.tenant_id = ot.tenant_id
            WHERE ot.tenant_id = $1
              AND ot.surtidor_nombre IS NOT NULL
+             AND ot.status <> 'cancelled'
              AND ${instantDateInTZ('ot.updated_at', tz)} BETWEEN $2 AND $3
            GROUP BY ot.surtidor_nombre
            ORDER BY ordenes DESC

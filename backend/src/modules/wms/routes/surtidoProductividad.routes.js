@@ -60,24 +60,31 @@ router.put('/config', ...base, edit, async (req, res) => {
 const keyOf = (name) => String(name ?? '').trim().replace(/\s+/g, ' ').toUpperCase()
 const displayName = (name) => toTitleCase(name)
 
-/** Ordenes asignadas por surtidor y dia (fecha de asignacion, sin canceladas) con sus cajas. */
+/**
+ * Ordenes asignadas por surtidor y dia (fecha de asignacion, sin canceladas) con sus cajas. No depende de la validacion:
+ * - con validacion que no llego completa, cuentan las cajas validadas (lo que cruza contra el escaneo);
+ * - sin escaneos (traspaleo, o aun sin validar) cuentan las cajas de la orden;
+ * - si la orden se cerro con "forzar validacion" no hay forma de cruzar, cuentan las cajas completas de la orden.
+ */
 async function systemRows(req, from, to, tz) {
   const { rows } = await req.tQuery(
     `WITH ot AS (
        SELECT outbound_order_no, surtidor_nombre, outbound_box_count,
+              (COALESCE(notes, '') LIKE '%[Forzado por%') AS forzada,
               (assigned_at AT TIME ZONE $4)::date AS dia
          FROM pick_order_tracking
         WHERE tenant_id = $1 AND surtidor_nombre IS NOT NULL AND status <> 'cancelled'
           AND assigned_at >= ($2::date)::timestamp AT TIME ZONE $4
           AND assigned_at < (($3::date) + 1)::timestamp AT TIME ZONE $4),
      ses AS (
-       SELECT outbound_order_no, SUM(total_expected) AS esperadas
+       SELECT outbound_order_no, SUM(total_expected) AS esperadas, SUM(total_scanned) AS validadas
          FROM pick_sessions
         WHERE tenant_id = $1 AND outbound_order_no IN (SELECT outbound_order_no FROM ot)
         GROUP BY outbound_order_no)
      SELECT to_char(ot.dia, 'YYYY-MM-DD') AS fecha, MIN(ot.surtidor_nombre) AS picker,
             COUNT(DISTINCT ot.outbound_order_no)::int AS obc,
-            COALESCE(SUM(COALESCE(ot.outbound_box_count, ses.esperadas, 0)), 0)::int AS cajas
+            COALESCE(SUM(CASE WHEN NOT ot.forzada AND COALESCE(ses.validadas, 0) > 0 THEN ses.validadas
+                              ELSE COALESCE(ot.outbound_box_count, ses.esperadas, 0) END), 0)::int AS cajas
        FROM ot LEFT JOIN ses ON ses.outbound_order_no = ot.outbound_order_no
       GROUP BY ot.dia, UPPER(TRIM(ot.surtidor_nombre))`,
     [req.tenantId, from, to, tz])
