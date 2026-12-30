@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { buildOrderIndex } from './etiquetado'
-import { processCompletion, countOutcomes } from './completeFlow'
+import { processCompletion, submitCompletion, countOutcomes, suggestedSkuDiscount } from './completeFlow'
 
 const needs = { logisticsTrackNo: 'NEW', thirdOrderNo: 'OLD' }
 const index = buildOrderIndex(['OBC-1', 'OBC-2', 'OBC-3', 'OBC-4'].map((n) => ({ outboundOrderNo: n, ...needs })))
@@ -55,5 +55,25 @@ describe('processCompletion', () => {
     const [orders, assignment] = complete.mock.calls[0]
     expect(orders[0]).toMatchObject({ obc: 'OBC-3', requiere_etiquetado: true, piezas: null })
     expect(assignment).toEqual({ operator_ids: [1, 2] })
+  })
+})
+
+describe('decisions while completing', () => {
+  const question = { ok: false, code: 'needs_decision', cancelled: false, cajas_faltantes: ['BX1'], cajas: 10, sku_etiquetas: null }
+  it('returns what must be asked with the order and the chosen operator', async () => {
+    const reply = async (orders) => ({ data: { results: orders.map((o) => ({ obc: o.obc, ...question })) } })
+    const { needDecision } = await run(['OBC-1'], { complete: reply, assignment: { operator_ids: [1] } })
+    expect(needDecision).toHaveLength(1)
+    expect(needDecision[0]).toMatchObject({ order: { obc: 'OBC-1' }, assignment: { operator_ids: [1] }, question: { cajas_faltantes: ['BX1'] } })
+  })
+  it('keeps the decision when the order still needs an operator', async () => {
+    const order = { obc: 'OBC-3', decision: { procesada: true } }
+    const { needAssign } = await submitCompletion({ orders: [order], assignment: null, complete, describe: describe_, t })
+    expect(needAssign).toEqual([order])
+  })
+  it('suggests SKU labels in proportion to the missing boxes', () => {
+    expect(suggestedSkuDiscount({ cajas: 10, sku_etiquetas: 100 }, 3)).toBe(30)
+    expect(suggestedSkuDiscount({ cajas: null, sku_etiquetas: 100 }, 3)).toBe(0)
+    expect(suggestedSkuDiscount({ cajas: 10, sku_etiquetas: null }, 3)).toBe(0)
   })
 })

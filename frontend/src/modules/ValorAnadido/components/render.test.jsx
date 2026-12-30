@@ -20,6 +20,8 @@ import OrdersTable from './OrdersTable'
 import AssigneePicker from './AssigneePicker'
 import EtiquetadoInfo from './EtiquetadoInfo'
 import EtiquetadoChip from './EtiquetadoChip'
+import { DecisionForm } from './CompletionDecision'
+import { initialAnswer } from '../utils/completionDecision'
 import { buildRows } from '../utils/etiquetado'
 
 const needs = { logisticsTrackNo: 'NEW', thirdOrderNo: 'OLD' }
@@ -44,6 +46,30 @@ describe('Valor Anadido components render', () => {
     expect(html).toContain('Sin registro')
     expect(html).toContain('ANA, LUIS')
     expect(html).toContain('No aplica')
+  })
+  it('shows both states when a completed order still has an open anomaly', () => {
+    const va = { requiere_etiquetado: true, status: 'completed', members: [], anomalia_at: '2026-12-14T11:00:00Z', anomalia_motivo: 'otro', anomalia_nota: 'Falta caja' }
+    const open = buildRows([records[0]], { vaMap: { 'OBC-P': va } })
+    const html = renderToStaticMarkup(<OrdersTable rows={open} total={1} page={1} pageSize={50} selected={new Set()} onToggle={() => {}} onToggleAll={() => {}} can={{}} />)
+    const info = renderToStaticMarkup(<EtiquetadoInfo etiquetado={va} record={null} />)
+    for (const out of [html, info]) {
+      expect(out).toContain('Anormalidad')
+      expect(out).toMatch(/>Completad[ao]</)
+    }
+  })
+  it('asks about missing boxes, and only about processing when the order is cancelled', () => {
+    const ask = (question) => renderToStaticMarkup(<DecisionForm question={question} answer={initialAnswer(question)} onChange={() => {}} />)
+    const boxes = ask({ cancelled: false, cajas_faltantes: ['BX1', 'BX2'], falta_material: true, cajas: 10, sku_etiquetas: null })
+    for (const code of ['BX1', 'BX2']) expect(boxes).toContain(`>${code}<`)
+    expect(boxes).toContain('value="2"')
+    expect(boxes).not.toContain('No se procesó')
+    const cancelled = ask({ cancelled: true, cajas_faltantes: ['BX1'], falta_material: true, cajas: 10, sku_etiquetas: null })
+    expect(cancelled).toContain('No se procesó')
+    expect(cancelled).not.toContain('BX1')
+  })
+  it('shows the discounted boxes of a partial order', () => {
+    const part = buildRows([records[0]], { vaMap: { 'OBC-P': { requiere_etiquetado: true, status: 'completed', members: [], completado_tipo: 'parcial', cajas_descontadas: 2 } } })
+    expect(renderToStaticMarkup(<OrdersTable rows={part} total={1} page={1} pageSize={50} selected={new Set()} onToggle={() => {}} onToggleAll={() => {}} can={{}} />)).toContain('Parcial (-2 cajas)')
   })
   it('renders the empty table and the picker', () => {
     expect(renderToStaticMarkup(<OrdersTable rows={[]} total={0} page={1} pageSize={50} selected={new Set()} onToggle={() => {}} onToggleAll={() => {}} can={{}} />)).toContain('No hay órdenes')

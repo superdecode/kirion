@@ -7,9 +7,10 @@ import { playSound, initAudio } from '../../Shared/Wms/playSound'
 import { fmtTimeShort } from '../../../core/utils/dateFormat'
 import { completeOrders } from '../services/valorAnadidoService'
 import { parseOrderList } from '../utils/orderList'
-import { processCompletion, countOutcomes } from '../utils/completeFlow'
+import { processCompletion, submitCompletion, withDecision, countOutcomes } from '../utils/completeFlow'
 import AssigneePicker, { emptyAssignee, assigneeIsEmpty, toApiAssignee } from './AssigneePicker'
 import { resultText } from './ResultMessage'
+import CompletionDecision from './CompletionDecision'
 
 /**
  * Modo "Completar ordenes": el cursor siempre queda en la captura, cada lectura valida se
@@ -27,6 +28,7 @@ export default function CompleteMode({ operators, teams, index, vaMap, canAssign
   const [pasteOpen, setPasteOpen] = useState(false)
   const [assignWith, setAssignWith] = useState(emptyAssignee)
   const [needAssign, setNeedAssign] = useState([])
+  const [needDecision, setNeedDecision] = useState([])
 
   const focusInput = useCallback(() => requestAnimationFrame(() => inputRef.current?.focus()), [])
   useEffect(() => { initAudio(); focusInput() }, [focusInput])
@@ -45,17 +47,20 @@ export default function CompleteMode({ operators, teams, index, vaMap, canAssign
     setTimeout(() => setFlash(null), 700)
   }, [])
 
-  const run = useCallback(async (codes, assignment) => {
-    const { entries, needAssign: lacking } = await processCompletion({
-      codes, index, vaMap, assignment, complete: completeOrders, describe: (r) => resultText(t, r), t,
-    })
+  // `job` trae codigos leidos ({ codes }) u ordenes ya resueltas con su decision ({ orders }).
+  const run = useCallback(async (job, assignment) => {
+    const common = { assignment, complete: completeOrders, describe: (r) => resultText(t, r), t }
+    const { entries, needAssign: lacking, needDecision: asking } = job.orders
+      ? await submitCompletion({ orders: job.orders, ...common })
+      : await processCompletion({ codes: job.codes, index, vaMap, ...common })
+    setNeedDecision((prev) => [...prev.filter((d) => !asking.some((a) => a.order.obc === d.order.obc)), ...asking])
     setNeedAssign((prev) => [...prev.filter((o) => !lacking.some((l) => l.obc === o.obc)), ...lacking])
     qc.invalidateQueries({ queryKey: ['va-overview'] })
     record(entries)
   }, [index, vaMap, qc, record, t])
 
-  const enqueue = useCallback((codes, assignment = null) => {
-    chain.current = chain.current.then(() => run(codes, assignment)).catch(() => {})
+  const enqueue = useCallback((job, assignment = null) => {
+    chain.current = chain.current.then(() => run(job, assignment)).catch(() => {})
     return chain.current
   }, [run])
 
@@ -63,8 +68,14 @@ export default function CompleteMode({ operators, teams, index, vaMap, canAssign
     if (assigneeIsEmpty(assignWith)) return
     const pending = needAssign
     setNeedAssign([])
-    await enqueue(pending.map((o) => o.obc), toApiAssignee(assignWith))
+    await enqueue({ orders: pending }, toApiAssignee(assignWith))
     focusInput()
+  }
+
+  const skipDecision = (item) => { setNeedDecision((prev) => prev.filter((d) => d !== item)); focusInput() }
+  const decide = (item, decision) => {
+    skipDecision(item)
+    enqueue({ orders: [withDecision(item.order, decision)] }, item.assignment)
   }
 
   const { ok: okCount, bad: badCount } = useMemo(() => countOutcomes(log), [log])
@@ -87,17 +98,21 @@ export default function CompleteMode({ operators, teams, index, vaMap, canAssign
       </div>
       {!online && <p className="rounded-lg bg-warning-100 px-3 py-1.5 text-xs font-semibold text-warning-800">{t('va.complete.offline')}</p>}
 
-      <ScanInputBar inputRef={inputRef} onSubmit={(code) => enqueue([code])} disabled={!online} placeholder={t('va.complete.placeholder')} buttonLabel={t('va.complete.submit')} />
+      <ScanInputBar inputRef={inputRef} onSubmit={(code) => enqueue({ codes: [code] })} disabled={!online} placeholder={t('va.complete.placeholder')} buttonLabel={t('va.complete.submit')} />
 
       {pasteOpen && (
         <div className="flex gap-2">
           <textarea rows={2} className="input-field flex-1 font-mono text-xs" value={pasteText} onChange={(e) => setPasteText(e.target.value)}
             placeholder={t('va.complete.pasteLabel')} aria-label={t('va.complete.pasteLabel')} />
           <button type="button" className="btn-secondary self-start text-xs" disabled={!pasteText.trim() || !online}
-            onClick={() => { enqueue(parseOrderList(pasteText)); setPasteText(''); focusInput() }}>
+            onClick={() => { enqueue({ codes: parseOrderList(pasteText) }); setPasteText(''); focusInput() }}>
             {t('va.complete.pasteButton')}
           </button>
         </div>
+      )}
+
+      {needDecision.length > 0 && (
+        <CompletionDecision key={`${needDecision[0].order.obc}-${needDecision[0].question.cancelled}`} item={needDecision[0]} pending={needDecision.length} busy={!online} onDecide={decide} onSkip={skipDecision} />
       )}
 
       {needAssign.length > 0 && canAssign && (

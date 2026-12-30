@@ -63,6 +63,20 @@ describe('rows and tabs', () => {
   })
 })
 
+describe('completed order with an open anomaly', () => {
+  const va = { requiere_etiquetado: true, status: 'completed', members: [{ id: 1, nombre: 'ANA' }], anomalia_at: '2026-12-14T11:00:00Z', anomalia_motivo: 'otro', anomalia_nota: 'Falta caja' }
+  const [row] = buildRows([rec('AN')], { vaMap: { AN: va } })
+  it('counts as completed and stays in the anomalies tab until it is resolved', () => {
+    expect(row.vaState).toBe('completed')
+    expect(row.anomaly).toMatchObject({ motivo: 'otro', nota: 'Falta caja' })
+    expect(countTabs([row])).toEqual({ pendientes: 0, asignadas: 0, anomalias: 1, completadas: 1, todas: 1 })
+  })
+  it('Rastreo sees both the completion and the anomaly, and Despacho does not warn', () => {
+    expect(etiquetadoSummary(va, null)).toMatchObject({ state: 'completed', anomaly: 'otro' })
+    expect(despachoLabelWarning(va, null)).toBeNull()
+  })
+})
+
 describe('resolving scanned codes', () => {
   const index = buildOrderIndex([rec('OBC-1', needs, { thirdOrderNo: 'TP-9' }), rec('OBC-2', needs, { thirdOrderNo: 'DUP' }), rec('OBC-3', needs, { thirdOrderNo: 'DUP' })])
   it('matches the order number ignoring case and separators, and unique third-party references', () => {

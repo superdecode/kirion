@@ -1,3 +1,5 @@
+import { normalizeDecision } from './valorAnadidoDecision.js'
+
 // Reglas puras de Valor Anadido (etiquetado): sin acceso a base de datos.
 
 export const VA_STATUSES = ['pending', 'assigned', 'completed']
@@ -87,12 +89,14 @@ export function normalizeOrdersPayload(input) {
     const key = obc.toUpperCase()
     if (seen.has(key)) continue
     seen.add(key)
+    const decision = normalizeDecision(item?.decision)
     orders.push({
       obc,
       requiere_etiquetado: typeof item === 'object' && item?.requiere_etiquetado === false ? false : true,
       cajas: typeof item === 'object' ? optionalCount(item?.cajas) : null,
       piezas: typeof item === 'object' ? optionalCount(item?.piezas) : null,
       ...autoDetected(item),
+      ...(decision ? { decision } : {}),
     })
   }
   if (orders.length === 0) return { error: 'orders_required' }

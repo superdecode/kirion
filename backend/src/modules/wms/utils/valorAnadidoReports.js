@@ -22,12 +22,19 @@ export function weekStartOf(dateKey) {
   return addDaysToKey(dateKey, -((dow + 6) % 7))
 }
 
+// Etiquetas menos lo descontado al completar parcial. Si hay varias etiquetas por caja se descuenta en proporcion.
+// Sin dato sigue siendo NULL (GREATEST ignora los NULL y lo volveria 0).
+const NET_BOX_LABELS = `CASE WHEN COALESCE(o.cajas_etiquetas, o.cajas) IS NOT NULL THEN GREATEST(COALESCE(o.cajas_etiquetas, o.cajas) - CASE WHEN o.cajas > 0
+             THEN round(COALESCE(o.cajas_etiquetas, o.cajas)::numeric * o.cajas_descontadas / o.cajas)
+             ELSE o.cajas_descontadas END, 0)::int END`
+
 // Ordenes completadas en [inicio, fin) segun el dia en la zona del almacen.
 const DONE_CTE = `
   done AS (
     SELECT o.outbound_order_no, o.completed_at,
-           CASE WHEN COALESCE(o.etiqueta_cajas, o.auto_cajas, true) THEN COALESCE(o.cajas_etiquetas, o.cajas) END AS cajas,
-           COALESCE(o.sku_etiquetas, o.piezas) AS piezas, o.team_nombre, o.members,
+           CASE WHEN COALESCE(o.etiqueta_cajas, o.auto_cajas, true) THEN ${NET_BOX_LABELS} END AS cajas,
+           CASE WHEN COALESCE(o.sku_etiquetas, o.piezas) IS NOT NULL
+                THEN GREATEST(COALESCE(o.sku_etiquetas, o.piezas) - o.sku_descontadas, 0) END AS piezas, o.team_nombre, o.members,
            jsonb_array_length(o.members) AS n,
            (o.completed_at AT TIME ZONE $2)::date AS day
       FROM va_orders o
@@ -133,9 +140,10 @@ export function buildWeekView({ rows, totals }, weekStart) {
 export async function completedForSummary(run, tenantId, tz, from, toExclusive) {
   const { rows } = await run(
     `SELECT (o.completed_at AT TIME ZONE $2)::date::text AS day, o.members,
-            CASE WHEN COALESCE(o.etiqueta_cajas, o.auto_cajas, true) THEN COALESCE(o.cajas_etiquetas, o.cajas, 0) ELSE 0 END AS box_labels,
+            CASE WHEN COALESCE(o.etiqueta_cajas, o.auto_cajas, true) THEN COALESCE(${NET_BOX_LABELS}, 0) ELSE 0 END AS box_labels,
             COALESCE(o.etiqueta_sku, o.auto_sku, false) AS sku_on,
-            COALESCE(o.sku_codigo, o.auto_sku_codigo) AS sku_code, o.sku_etiquetas
+            COALESCE(o.sku_codigo, o.auto_sku_codigo) AS sku_code,
+            CASE WHEN o.sku_etiquetas IS NOT NULL THEN GREATEST(o.sku_etiquetas - o.sku_descontadas, 0) END AS sku_etiquetas
        FROM va_orders o
       WHERE o.tenant_id = $1 AND o.status = 'completed' AND jsonb_array_length(o.members) > 0
         AND o.completed_at >= ($3::date)::timestamp AT TIME ZONE $2

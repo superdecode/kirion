@@ -13,6 +13,7 @@ import { addOrderNote, getOrderEvents } from '../services/valorAnadidoService'
 import LabelConfigForm from './LabelConfigForm'
 import HistoryList from './HistoryList'
 import AnomalySection, { canMarkAnomaly } from './AnomalySection'
+import { partialText } from '../utils/etiquetado'
 import { apiErrorText } from '../utils/apiError'
 
 const TONES = {
@@ -126,7 +127,7 @@ export default function OrderDetailModal({ row, can, onClose, onReopen, onMember
       </div>
     </div>
   )
-  const stateKey = row.anomaly ? 'anomaly' : row.vaState
+  const stateKey = row.anomaly && row.vaState !== 'completed' ? 'anomaly' : row.vaState
   const hasAnomalyBlock = Boolean(row.anomaly) || markingAnomaly
   return (
     <Modal isOpen onClose={onClose} title={<ObcTitle obc={row.obc} />} icon={PackageSearch} size="xl" footer={footer}>
@@ -140,7 +141,7 @@ export default function OrderDetailModal({ row, can, onClose, onReopen, onMember
             <InfoBlock icon={Hash} label={t('va.detail.oldLabel')} value={record.thirdOrderNo || record.fbaShipmentId} tone="accent" mono />
             <InfoBlock icon={BarChart3} label={t('va.detail.newLabel')} value={record.logisticsTrackNo} tone="accent" mono />
             <InfoBlock icon={ScanBarcode} label={t('va.col.surtido')} value={t(`surtido.ordenes.status.${row.surtidoStatus}`)} />
-            <InfoBlock icon={Tag} label={t('va.col.etiquetado')} value={t(`va.state.${stateKey}`)} tone={row.vaState === 'completed' && !row.anomaly ? 'success' : 'primary'} />
+            <InfoBlock icon={Tag} label={t('va.col.etiquetado')} value={[t(`va.state.${stateKey}`), partialText(t, row.descuento)].filter(Boolean).join(' · ')} tone={row.vaState === 'completed' ? 'success' : 'primary'} />
             <InfoBlock icon={User} label={t('va.col.operator')} value={row.operatorLabel} />
             <InfoBlock icon={UserCheck} label={t('va.col.assigned')} value={row.assignedAt && fmtDateTime(row.assignedAt)} />
             <InfoBlock icon={CheckCircle2} label={t('va.col.completed')} value={row.completedAt && fmtDateTime(row.completedAt)} tone={row.completedAt ? 'success' : 'warm'} />

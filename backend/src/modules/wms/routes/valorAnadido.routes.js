@@ -62,7 +62,7 @@ router.get('/overview', ...base, requirePermission('valor_anadido.ordenes', 'ver
     const va = await req.tQuery(
       `SELECT id, outbound_order_no, requiere_etiquetado, status, assignee_kind, team_id, team_nombre, members, cajas, piezas,
               etiqueta_cajas, cajas_etiquetas, etiqueta_sku, sku_codigo, sku_etiquetas,
-              anomalia_motivo, anomalia_nota, anomalia_at, anomalia_por,
+              anomalia_motivo, anomalia_nota, anomalia_at, anomalia_por, completado_tipo, cajas_descontadas, sku_descontadas,
               assigned_at, assigned_by_nombre, completed_at, completed_by_nombre, reopen_count, updated_at
          FROM va_orders WHERE tenant_id = $1 AND (updated_at >= now() - make_interval(days => $2) OR status = 'assigned' OR anomalia_at IS NOT NULL)
         ORDER BY updated_at DESC`, [req.tenantId, days])

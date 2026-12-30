@@ -96,17 +96,112 @@ describe.skipIf(!url)('Valor Anadido HTTP', () => {
     expect((await call('PUT', '/orders/CFG1/config', config)).body.data.code).toBe('already_completed')
   })
 
-  it('requires a note to flag an anomaly and blocks completion until it is resolved', async () => {
+  it('requires a note to flag an anomaly, which stays open for tracking without blocking completion or productivity', async () => {
+    const credited = async () => (await call('GET', '/productivity')).body.data.total.ordenes
     await call('POST', '/assign', { orders: [ord('AN1')], operator_ids: [ids.ANA] })
     expect((await call('POST', '/orders/AN1/anomaly', { motivo: 'material_no_encontrado', nota: ' ' })).status).toBe(400)
     expect((await call('POST', '/orders/AN1/anomaly', { motivo: 'x', nota: 'nada' })).status).toBe(400)
-    expect((await call('POST', '/orders/AN1/anomaly', { motivo: 'material_no_encontrado', nota: 'No hay rollo' })).body.data.code).toBe('anomaly_saved')
-    const blocked = await call('POST', '/complete', { orders: [ord('AN1')] })
-    expect(blocked.body.data.results[0].code).toBe('anomaly')
+    expect((await call('POST', '/orders/AN1/anomaly', { motivo: 'otro', nota: 'No hay rollo' })).body.data.code).toBe('anomaly_saved')
+    const before = await credited()
+    const done = await call('POST', '/complete', { orders: [ord('AN1')] })
+    expect(done.body.data.results[0]).toMatchObject({ ok: true, code: 'completed', warning: 'anomaly' })
+    expect(await credited()).toBe(before + 1)
     const row = (await call('GET', '/overview')).body.data.orders.find((o) => o.outbound_order_no === 'AN1')
-    expect(row).toMatchObject({ status: 'assigned', anomalia_motivo: 'material_no_encontrado', anomalia_nota: 'No hay rollo' })
+    expect(row).toMatchObject({ status: 'completed', anomalia_motivo: 'otro', anomalia_nota: 'No hay rollo' })
     expect((await call('POST', '/orders/AN1/anomaly/resolve', {})).body.data.code).toBe('anomaly_resolved')
-    expect((await call('POST', '/complete', { orders: [ord('AN1')] })).body.data.results[0].code).toBe('completed')
+    expect(await credited()).toBe(before + 1)
+  })
+
+  it('counts a completed order whatever its Surtido status is', async () => {
+    const credited = async () => (await call('GET', '/productivity')).body.data.total.ordenes
+    await pool.query("INSERT INTO pick_order_tracking (tenant_id, outbound_order_no, status) VALUES ($1, 'SU1', 'pending_assignment')", [tenantId])
+    const before = await credited()
+    await call('POST', '/assign', { orders: [ord('SU1')], operator_ids: [ids.ANA] })
+    expect((await call('POST', '/complete', { orders: [ord('SU1')] })).body.data.results[0].code).toBe('completed')
+    expect(await credited()).toBe(before + 1)
+  })
+
+  describe('completing with boxes still being tracked', () => {
+    const day = async () => (await call('GET', '/productivity')).body.data.total
+    const complete = async (obc, decision, extra = {}) =>
+      (await call('POST', '/complete', { orders: [ord(obc, { cajas: 10, ...(decision ? { decision } : {}) })], ...extra })).body.data.results[0]
+    const track = async (obc, boxes) => {
+      const { rows } = await pool.query('INSERT INTO rastreo_ordenes (tenant_id, outbound_order_no) VALUES ($1, $2) RETURNING id', [tenantId, obc])
+      for (const [code, estado] of boxes) {
+        await pool.query('INSERT INTO rastreo_cajas (tenant_id, rastreo_orden_id, box_code, box_code_normalized, estado_caja) VALUES ($1, $2, $3, $3, $4)', [tenantId, rows[0].id, code, estado])
+      }
+    }
+    const assign = (obc) => call('POST', '/assign', { orders: [ord(obc, { cajas: 10 })], operator_ids: [ids.ANA] })
+
+    it('asks first and writes nothing; located boxes and boxes already in Rastreo are not repeated', async () => {
+      await assign('PQ1')
+      await track('PQ1', [['BX1', 'pendiente'], ['BX2', 'no_encontrada'], ['BX3', 'localizada'], ['BX4', 'cancelada']])
+      await pool.query(`INSERT INTO pick_box_status (tenant_id, outbound_order_no, box_code, estado)
+        VALUES ($1, 'PQ1', 'BX-1', 'rastreo'), ($1, 'PQ1', 'BX3', 'rastreo'), ($1, 'PQ1', 'BX9', 'faltante'), ($1, 'PQ1', 'BX8', 'validada')`, [tenantId])
+      const res = await complete('PQ1')
+      expect(res).toMatchObject({ ok: false, code: 'needs_decision', cancelled: false, cajas: 10 })
+      expect(res.cajas_faltantes).toEqual(['BX1', 'BX2', 'BX9'])
+      const row = (await call('GET', '/overview')).body.data.orders.find((o) => o.outbound_order_no === 'PQ1')
+      expect(row.status).toBe('assigned')
+    })
+
+    it('partial discounts the missing boxes, total counts them all, and reopening clears the discount', async () => {
+      const before = await day()
+      expect(await complete('PQ1', { tipo: 'parcial', cajas_descontadas: 11 })).toMatchObject({ ok: false, code: 'invalid_discount' })
+      expect((await complete('PQ1', { tipo: 'parcial', cajas_descontadas: 3 })).code).toBe('completed')
+      let now = await day()
+      expect([now.ordenes - before.ordenes, now.cajas - before.cajas]).toEqual([1, 7])
+      const { date } = (await call('GET', '/productivity')).body.data
+      const summary = (await call('GET', `/productivity/summary?from=${date}&to=${date}`)).body.data
+      expect(summary.total.etiquetasCaja).toBe(now.cajas)
+      const event = (await call('GET', '/orders/PQ1/events')).body.data[0]
+      expect(event).toMatchObject({ action: 'complete' })
+      expect(event.reason).toContain('BX1, BX2, BX9')
+      await call('POST', '/reopen', { obc: 'PQ1', reason: 'aparecieron' })
+      const row = (await call('GET', '/overview')).body.data.orders.find((o) => o.outbound_order_no === 'PQ1')
+      expect(row).toMatchObject({ completado_tipo: null, cajas_descontadas: 0 })
+      expect((await complete('PQ1', { tipo: 'total' })).code).toBe('completed')
+      now = await day()
+      expect(now.cajas - before.cajas).toBe(10)
+    })
+
+    it('discounts SKU labels, and box labels in proportion when there are several per box', async () => {
+      await call('PUT', '/orders/PQ2/config', { etiqueta_cajas: true, cajas_etiquetas: 20, etiqueta_sku: true, sku_codigo: 'S', sku_etiquetas: 100, cajas: 10 })
+      await assign('PQ2')
+      await track('PQ2', [['BY1', 'pendiente']])
+      expect(await complete('PQ2')).toMatchObject({ code: 'needs_decision', sku_etiquetas: 100 })
+      const before = await day()
+      expect((await complete('PQ2', { tipo: 'parcial', cajas_descontadas: 1, sku_descontadas: 101 })).code).toBe('invalid_discount')
+      expect((await complete('PQ2', { tipo: 'parcial', cajas_descontadas: 1, sku_descontadas: 10 })).code).toBe('completed')
+      const now = await day()
+      expect([now.cajas - before.cajas, now.piezas - before.piezas]).toEqual([18, 90])
+    })
+
+    it('keeps unknown quantities as unknown instead of zero', async () => {
+      await call('POST', '/assign', { orders: [{ obc: 'PQ5' }], operator_ids: [ids.ANA] })
+      await call('POST', '/complete', { orders: [{ obc: 'PQ5' }] })
+      const detail = (await call('GET', `/productivity/person/${ids.ANA}?from=2000-01-01&to=2100-01-01`)).body.data
+      expect(detail.find((o) => o.outbound_order_no === 'PQ5')).toMatchObject({ cajas: null, piezas: null })
+    })
+
+    it('asks when the open anomaly is missing material even without boxes in Rastreo', async () => {
+      await assign('PQ3')
+      await call('POST', '/orders/PQ3/anomaly', { motivo: 'material_no_encontrado', nota: 'faltan' })
+      expect(await complete('PQ3')).toMatchObject({ code: 'needs_decision', cajas_faltantes: [] })
+      expect((await complete('PQ3', { tipo: 'total' })).code).toBe('completed')
+    })
+
+    it('a cancelled order asks if it was processed: no leaves it out, yes assigns, completes and counts', async () => {
+      await pool.query("INSERT INTO pick_order_tracking (tenant_id, outbound_order_no, status) VALUES ($1, 'PQ4', 'cancelled')", [tenantId])
+      expect(await complete('PQ4')).toMatchObject({ code: 'needs_decision', cancelled: true })
+      const before = await day()
+      expect((await complete('PQ4', { procesada: false })).code).toBe('not_processed')
+      expect((await day()).ordenes).toBe(before.ordenes)
+      expect((await call('GET', '/orders/PQ4/events')).body.data[0].reason).toContain('no se proces')
+      expect((await complete('PQ4', { procesada: true })).code).toBe('no_assignee')
+      expect((await complete('PQ4', { procesada: true }, { assign_with: { operator_ids: [ids.ANA] } })).code).toBe('completed')
+      expect((await day()).ordenes).toBe(before.ordenes + 1)
+    })
   })
 
   it('lets "crear" assign new orders but not reassign them', async () => {

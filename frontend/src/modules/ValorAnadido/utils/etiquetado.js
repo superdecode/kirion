@@ -44,8 +44,12 @@ export function buildRow(record, { tracking, va, dispatch }) {
     surtidoStatus,
     surtidoDone: SURTIDO_DONE_STATUSES.has(surtidoStatus),
     vaState: vaStateOf(requiere, va),
-    anomaly: requiere && va?.anomalia_at && va.status !== 'completed'
+    // La anormalidad es rastreo: sigue visible aunque la orden ya este completada.
+    anomaly: requiere && va?.anomalia_at
       ? { motivo: va.anomalia_motivo, nota: va.anomalia_nota ?? '', at: va.anomalia_at, por: va.anomalia_por ?? '' }
+      : null,
+    descuento: va?.status === 'completed' && va.completado_tipo === 'parcial'
+      ? { cajas: va.cajas_descontadas ?? 0, sku: va.sku_descontadas ?? 0 }
       : null,
     members,
     operatorLabel: members.map((m) => m.nombre).join(', '),
@@ -65,6 +69,14 @@ export function buildRows(records, { trackingMap = {}, vaMap = {}, dispatchMap =
     dispatch: dispatchMap[record.outboundOrderNo],
   }))
 }
+
+/** Lo descontado en un completado parcial: "-3 cajas, -60 etiquetas SKU". */
+export function partialDetail(t, { cajas, sku }) {
+  return [cajas > 0 && t('va.partial.boxes').replace('{n}', cajas), sku > 0 && t('va.partial.sku').replace('{n}', sku)].filter(Boolean).join(', ')
+}
+
+/** Texto del completado parcial, o cadena vacia si la orden cuenta completa. */
+export const partialText = (t, descuento) => (descuento ? `${t('va.partial')} (${partialDetail(t, descuento)})` : '')
 
 /** Pertenencia a cada pestana. Pendientes: requiere etiquetado, sin operador y todavia trabajable. */
 export function matchesTab(row, tab) {
@@ -165,6 +177,7 @@ export function etiquetadoSummary(va, record) {
   else if (va && requiere) state = 'pending'
   return {
     requiere, state, members,
+    anomaly: requiere && va?.anomalia_at ? va.anomalia_motivo : null,
     operador: members.map((m) => m.nombre).join(', '),
     team: va?.team_nombre ?? null,
     assignedAt: va?.assigned_at ?? null,

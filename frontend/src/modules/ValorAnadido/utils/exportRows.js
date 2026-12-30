@@ -1,4 +1,5 @@
 import { fmtDateTime } from '../../../core/utils/dateFormat'
+import { partialText } from './etiquetado'
 
 /** Encabezados del Excel de ordenes, en el idioma activo. */
 export const exportHeaders = (t) => [
@@ -14,7 +15,11 @@ export function buildExportRows(rows, serverRows, t) {
     const s = byObc[r.obc] ?? {}
     return [
       r.obc, r.record.receiverName || '', t(r.requiere ? 'va.xl.yes' : 'va.xl.no'), t(`surtido.ordenes.status.${r.surtidoStatus}`),
-      r.anomaly ? `${t('va.state.anomaly')}: ${r.anomaly.nota}` : t(`va.state.${r.vaState}`),
+      [
+        (!r.anomaly || r.vaState === 'completed') && t(`va.state.${r.vaState}`),
+        partialText(t, r.descuento),
+        r.anomaly && `${t('va.state.anomaly')}: ${r.anomaly.nota}`,
+      ].filter(Boolean).join(' · '),
       r.members.length ? `${r.operatorLabel}${r.teamNombre ? ` (${r.teamNombre})` : ''}` : (r.hasRecord ? '' : t('va.noRecord')),
       r.assignedAt ? fmtDateTime(r.assignedAt) : '', r.completedAt ? fmtDateTime(r.completedAt) : '',
       s.assigned_by_nombre || '', s.completed_by_nombre || '', r.dispatch ? t(`va.despacho.${r.dispatch}`) : t('va.despacho.none'),

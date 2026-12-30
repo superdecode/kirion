@@ -1,4 +1,5 @@
 import { operatorLabel, describeLabelConfig } from './valorAnadido.js'
+import { resolveCompletion } from './valorAnadidoDecision.js'
 
 // Acceso a datos de Valor Anadido. Todas las funciones reciben `run(sql, params)` (un
 // cliente de transaccion con el tenant ya fijado) y `ctx` = { tenantId, userId, userNombre }.
@@ -27,7 +28,7 @@ async function lockOrder(run, tenantId, obc) {
 }
 
 /**
- * Ordenes canceladas: no se pueden asignar ni completar. Una orden ya despachada si se puede completar:
+ * Ordenes canceladas: no se pueden asignar, y solo se completan si se confirma que se procesaron. Una orden ya despachada si se puede completar:
  * el etiquetado se registra aunque el embarque haya salido antes.
  */
 export async function findBlockedOrders(run, tenantId, obcs) {
@@ -71,8 +72,8 @@ function completedInfo(row) {
  * Asigna (o reasigna) ordenes a un operador o equipo. Devuelve un resultado por orden;
  * un error en una no detiene las demas.
  */
-export async function assignOrders(run, ctx, { orders, members, kind, teamId = null, teamNombre = null }) {
-  const blocked = await findBlockedOrders(run, ctx.tenantId, orders.map((o) => o.obc))
+export async function assignOrders(run, ctx, { orders, members, kind, teamId = null, teamNombre = null, allowCancelled = false }) {
+  const blocked = allowCancelled ? new Map() : await findBlockedOrders(run, ctx.tenantId, orders.map((o) => o.obc))
   const results = []
   for (const order of orders) {
     if (order.requiere_etiquetado === false) { results.push({ obc: order.obc, ok: false, code: 'no_requiere' }); continue }
@@ -153,6 +154,9 @@ export async function updateOrderMembers(run, ctx, { obc, members, reason }) {
  * Completa una orden. Una sola lectura la cierra y acredita a todos sus integrantes.
  * `assignWith` ({ members, kind, teamId, teamNombre }) permite asignar y completar una orden
  * sin operador en el mismo paso.
+ * Con cajas en rastreo o cancelada en Surtido devuelve `needs_decision` sin escribir nada; la respuesta llega
+ * en `order.decision`.
+ * Una anormalidad abierta es solo rastreo: no impide completar ni acreditar, y sigue abierta hasta resolverla.
  */
 export async function completeOrder(run, ctx, order, assignWith = null) {
   const { obc } = order
@@ -160,13 +164,14 @@ export async function completeOrder(run, ctx, order, assignWith = null) {
   // Con registro manda lo guardado; sin registro, lo que calculo el cliente.
   const requiere = row ? row.requiere_etiquetado : order.requiere_etiquetado
   if (requiere === false) return { obc, ok: false, code: 'no_requiere' }
-  const blocked = await findBlockedOrders(run, ctx.tenantId, [obc])
-  if (blocked.has(obc) && row?.status !== 'completed') return { obc, ok: false, code: blocked.get(obc) }
   if (row?.status === 'completed') return { obc, ok: false, code: 'already_completed', ...completedInfo(row) }
-  if (row?.anomalia_at) return { obc, ok: false, code: 'anomaly' }
+  const cancelled = (await findBlockedOrders(run, ctx.tenantId, [obc])).has(obc)
+  const { result, completion } = await resolveCompletion(run, ctx, { order, row, cancelled })
+  if (result?.code === 'not_processed') await addNote(run, ctx, obc, 'Cancelada en Surtido: no se procesó, no cuenta en productividad')
+  if (result) return result
   if (!row || row.status === 'pending') {
     if (!assignWith) return { obc, ok: false, code: 'no_assignee' }
-    const [assigned] = await assignOrders(run, ctx, { orders: [order], ...assignWith })
+    const [assigned] = await assignOrders(run, ctx, { orders: [order], ...assignWith, allowCancelled: cancelled })
     if (!assigned.ok) return assigned
     row = await lockOrder(run, ctx.tenantId, obc)
   }
@@ -175,16 +180,19 @@ export async function completeOrder(run, ctx, order, assignWith = null) {
         SET status = 'completed', completed_at = now(), completed_by_user_id = $3, completed_by_nombre = $4,
             cajas = COALESCE($5, cajas), piezas = COALESCE($6, piezas),
             auto_cajas = COALESCE($7, auto_cajas), auto_sku = COALESCE($8, auto_sku),
-            auto_sku_codigo = COALESCE($9, auto_sku_codigo), updated_at = now()
+            auto_sku_codigo = COALESCE($9, auto_sku_codigo),
+            completado_tipo = $10, cajas_descontadas = $11, sku_descontadas = $12, updated_at = now()
       WHERE id = $1 AND tenant_id = $2 AND status = 'assigned'
-      RETURNING members, team_nombre, completed_at`,
+      RETURNING members, team_nombre, completed_at, anomalia_at`,
     [row.id, ctx.tenantId, ctx.userId ?? null, ctx.userNombre ?? null, order.cajas ?? null, order.piezas ?? null,
-      order.auto_cajas ?? null, order.auto_sku ?? null, order.auto_sku_codigo ?? null],
+      order.auto_cajas ?? null, order.auto_sku ?? null, order.auto_sku_codigo ?? null,
+      completion.tipo, completion.lessBoxes, completion.lessSku],
   )
   if (rows.length === 0) return { obc, ok: false, code: 'already_completed' }
-  await logEvent(run, ctx, { obc, action: 'complete', from: 'assigned', to: 'completed', members: rows[0].members, teamNombre: rows[0].team_nombre })
-  // Aviso informativo: el etiquetado se registra igual aunque el embarque ya haya salido.
-  const warning = (await isOrderDispatched(run, ctx.tenantId, obc)) ? 'dispatched' : undefined
+  await logEvent(run, ctx, { obc, action: 'complete', from: 'assigned', to: 'completed', members: rows[0].members, teamNombre: rows[0].team_nombre, reason: completion.reason })
+  // Avisos informativos: el etiquetado se registra igual con anormalidad abierta o embarque ya salido.
+  const dispatched = await isOrderDispatched(run, ctx.tenantId, obc)
+  const warning = rows[0].anomalia_at ? 'anomaly' : dispatched ? 'dispatched' : undefined
   return { obc, ok: true, code: 'completed', completed_at: rows[0].completed_at, operador: operatorLabel(rows[0].members), members: rows[0].members, ...(warning ? { warning } : {}) }
 }
 
@@ -196,6 +204,7 @@ export async function reopenOrder(run, ctx, { obc, reason }) {
   await run(
     `UPDATE va_orders
         SET status = 'assigned', completed_at = NULL, completed_by_user_id = NULL, completed_by_nombre = NULL,
+            completado_tipo = NULL, cajas_descontadas = 0, sku_descontadas = 0,
             reopen_count = reopen_count + 1, updated_at = now()
       WHERE id = $1 AND tenant_id = $2`,
     [row.id, ctx.tenantId],
@@ -235,7 +244,7 @@ export async function addNote(run, ctx, obc, note) {
   await logEvent(run, ctx, { obc, action: 'note', members: [], reason: note })
 }
 
-/** Marca una anormalidad: la orden sigue pendiente (o con su operador) y no se puede completar. */
+/** Marca una anormalidad para rastreo: no cambia el estado de la orden ni impide completarla. */
 export async function markAnomaly(run, ctx, order, { motivo, nota }) {
   const { obc } = order
   await run(

@@ -9,6 +9,8 @@ import { orderPayload } from '../utils/etiquetado'
 import { runEach } from '../utils/bulk'
 import { ANOMALY_REASONS } from './AnomalySection'
 import BulkResults from './BulkResults'
+import CompletionDecision from './CompletionDecision'
+import { withDecision } from '../utils/completeFlow'
 import { apiErrorText } from '../utils/apiError'
 
 /** Cambio de estado de las ordenes seleccionadas. Solo ofrece lo que permite el rol. */
@@ -25,6 +27,7 @@ export default function BulkStatusModal({ rows, can, onClose, onDone }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [results, setResults] = useState(null)
+  const [questions, setQuestions] = useState([])
   const needsText = action === 'anomaly' || action === 'reopen'
 
   const execute = async () => {
@@ -36,6 +39,28 @@ export default function BulkStatusModal({ rows, can, onClose, onDone }) {
     return runEach(rows, (r) => markAnomaly(r.obc, { motivo, nota: note, cajas: r.cajas }))
   }
 
+  // Completar en bloque: lo que necesita respuesta se pregunta orden por orden.
+  const settle = (list, pending) => {
+    setQuestions(pending)
+    if (pending.length === 0 && list.every((r) => r.ok)) onDone()
+    else setResults(list)
+  }
+  const decide = async (item, decision) => {
+    setBusy(true)
+    try {
+      const order = withDecision(item.order, decision)
+      const [res] = (await completeOrders([order])).data.results
+      qc.invalidateQueries({ queryKey: ['va-overview'] })
+      const rest = questions.filter((q) => q !== item)
+      settle(results.map((r) => (r.obc === order.obc ? res : r)), res.code === 'needs_decision' ? [{ order, question: res }, ...rest] : rest)
+    } catch (err) {
+      toast.error(apiErrorText(err, t))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const skip = (item) => setQuestions((prev) => prev.filter((q) => q !== item))
+
   const apply = async () => {
     setBusy(true)
     try {
@@ -43,13 +68,19 @@ export default function BulkStatusModal({ rows, can, onClose, onDone }) {
       const ok = list.filter((r) => r.ok).length
       toast.success(t('va.assign.done').replace('{ok}', ok).replace('{bad}', list.length - ok))
       qc.invalidateQueries({ queryKey: ['va-overview'] })
-      if (ok === list.length) onDone()
-      else setResults(list)
+      settle(list, list.filter((r) => r.code === 'needs_decision').map((question) => {
+        const row = rows.find((r) => r.obc === question.obc)
+        return { order: orderPayload(row.record, row.va), question }
+      }))
     } catch (err) {
       toast.error(apiErrorText(err, t))
     } finally {
       setBusy(false)
     }
+  }
+
+  if (questions.length > 0) {
+    return <CompletionDecision key={`${questions[0].order.obc}-${questions[0].question.cancelled}`} item={questions[0]} pending={questions.length} busy={busy} onDecide={decide} onSkip={skip} />
   }
 
   const footer = (

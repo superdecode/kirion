@@ -5,7 +5,7 @@ import { etiquetadoSummary } from '../utils/etiquetado'
 
 const STATE_CLS = {
   pending: 'bg-warm-100 text-warm-600', assigned: 'bg-accent-100 text-accent-700', completed: 'bg-success-100 text-success-700',
-  no_aplica: 'bg-warm-50 text-warm-500', sin_registro: 'bg-warm-100 text-warm-500',
+  anomaly: 'bg-danger-100 text-danger-700', no_aplica: 'bg-warm-50 text-warm-500', sin_registro: 'bg-warm-100 text-warm-500',
 }
 
 export const stateLabel = (t, state) => (state === 'sin_registro' ? t('va.noRecord') : t(`va.state.${state}`))
@@ -27,6 +27,7 @@ export default function EtiquetadoInfo({ etiquetado, record, showBoxNote = false
     <div className="space-y-2">
       <div className="flex items-center gap-2">
         <span className={`badge ${STATE_CLS[s.state]}`}>{stateLabel(t, s.state)}</span>
+        {s.anomaly && s.state !== 'anomaly' && <span className="badge bg-danger-100 text-danger-700">{t('va.state.anomaly')}: {t(`va.anomaly.reason.${s.anomaly}`)}</span>}
       </div>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
         {items.map((item) => (

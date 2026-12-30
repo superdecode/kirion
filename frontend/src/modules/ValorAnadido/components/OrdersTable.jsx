@@ -1,10 +1,10 @@
 import { memo } from 'react'
-import { Eye, Users, User, UserCheck, Download, RefreshCw, X } from 'lucide-react'
+import { AlertTriangle, Eye, Users, User, UserCheck, Download, RefreshCw, X } from 'lucide-react'
 import StatusPill from '../../../core/components/common/StatusPill'
 import TablePagination from '../../../core/components/common/TablePagination'
 import { useI18nStore } from '../../../core/stores/i18nStore'
 import { fmtDate, fmtDateTime, fmtTimeShort } from '../../../core/utils/dateFormat'
-import { isWaitingSurtido } from '../utils/etiquetado'
+import { isWaitingSurtido, partialText, partialDetail } from '../utils/etiquetado'
 
 const STATE_CLS = {
   pending: 'bg-warm-100 text-warm-600',
@@ -62,9 +62,19 @@ const Row = memo(function Row({ row, checked, onToggle, onOpen, t }) {
           : waiting ? <StatusPill className="whitespace-nowrap bg-warning-100 text-warning-700">{t('va.surtido.waiting')}</StatusPill>
           : <StatusPill className="bg-success-100 text-success-700">{t('va.surtido.done')}</StatusPill>}
       </td>
-      <td className="table-cell col-status">{row.anomaly
-        ? <span title={row.anomaly.nota}><StatusPill className="bg-danger-100 text-danger-700">{t('va.state.anomaly')}</StatusPill></span>
-        : <StatusPill className={STATE_CLS[row.vaState]}>{t(`va.state.${row.vaState}`)}</StatusPill>}</td>
+      <td className="table-cell col-status">
+        <span className="inline-flex items-center gap-1.5">
+          {row.anomaly && row.vaState !== 'completed'
+            ? <span title={row.anomaly.nota}><StatusPill className="bg-danger-100 text-danger-700">{t('va.state.anomaly')}</StatusPill></span>
+            : row.descuento
+              ? <span title={partialText(t, row.descuento)}><StatusPill className="bg-warning-100 text-warning-700">{t('va.partial')}</StatusPill></span>
+              : <StatusPill className={STATE_CLS[row.vaState]}>{t(`va.state.${row.vaState}`)}</StatusPill>}
+          {row.anomaly && row.vaState === 'completed' && (
+            <span role="img" title={`${t('va.state.anomaly')}: ${row.anomaly.nota}`} aria-label={t('va.state.anomaly')}><AlertTriangle size={14} className="text-danger-500" /></span>
+          )}
+        </span>
+        {row.descuento && <span className="mt-1 block whitespace-nowrap text-[10px] tabular-nums text-warm-500">{partialDetail(t, row.descuento)}</span>}
+      </td>
       <td className="table-cell col-date hidden xl:[display:table-cell]"><DateCell value={row.assignedAt} /></td>
       <td className="table-cell col-date hidden xl:[display:table-cell]"><DateCell value={row.completedAt} /></td>
       <td className="table-cell col-status hidden lg:[display:table-cell]">
