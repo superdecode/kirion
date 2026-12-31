@@ -265,6 +265,12 @@ export default {
   'va.teams.empty': 'Aún no hay equipos guardados',
 
   'va.export': 'Exportar',
+  'va.filter.dateBy': 'Fecha que filtra el rango',
+  'va.filter.dateBy.delivery': 'Entrega',
+  'va.filter.dateBy.assigned': 'Asignación',
+  'va.filter.dateBy.completed': 'Término',
+  'va.export.loading': 'Cargando órdenes…',
+  'va.selectFiltered': 'Seleccionar las {n} del filtro',
   'va.refresh': 'Actualizar',
   'va.loadError': 'No se pudo cargar la información de órdenes.',
   'va.noPermission': 'No tienes permiso para esta acción',

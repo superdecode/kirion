@@ -7,7 +7,7 @@ const rec = (n, extra = {}) => ({ outboundOrderNo: n, ...needs, outboundTime: '2
 const rows = buildRows([rec('A1'), rec('A2', { receiverName: 'Tienda Norte' }), rec('A3'), rec('A4', { outboundTime: '2026-11-01 10:00:00' })], {
   vaMap: {
     A2: { status: 'assigned', members: [{ id: 1, nombre: 'ANA' }] },
-    A3: { status: 'completed', members: [{ id: 1, nombre: 'ANA' }, { id: 2, nombre: 'LUIS' }] },
+    A3: { status: 'completed', assigned_at: '2026-12-29T16:00:00Z', completed_at: '2026-12-30T23:40:00Z', members: [{ id: 1, nombre: 'ANA' }, { id: 2, nombre: 'LUIS' }] },
   },
   trackingMap: { A1: { status: 'complete' } },
 })
@@ -35,5 +35,19 @@ describe('filters', () => {
     const v = visibleRows(rows, f({ tab: 'pendientes', dateFrom: '2026-12-01' }))
     expect(v.rows.map((r) => r.obc)).toEqual(['A1'])
     expect(v.counts).toEqual({ pendientes: 1, asignadas: 1, anomalias: 0, completadas: 1, todas: 3 })
+  })
+  it('cuts the completed tab by finish date, not by delivery or assignment', () => {
+    const day = (d, over) => f({ tab: 'completadas', dateFrom: d, dateTo: d, ...over })
+    const obcs = (filters) => visibleRows(rows, filters).rows.map((r) => r.obc)
+    expect(obcs(day('2026-12-30'))).toEqual(['A3'])
+    expect(obcs(day('2026-12-10'))).toEqual([])
+    expect(obcs(day('2026-12-29'))).toEqual([])
+    expect(obcs(day('2026-12-10', { dateBy: 'delivery' }))).toEqual(['A3'])
+    expect(obcs(day('2026-12-29', { dateBy: 'assigned' }))).toEqual(['A3'])
+  })
+  it('counts each tab with the date it uses when opened', () => {
+    const v = visibleRows(rows, f({ tab: 'pendientes', dateFrom: '2026-12-30', dateTo: '2026-12-30' }))
+    expect(v.rows).toEqual([])
+    expect(v.counts).toMatchObject({ pendientes: 0, completadas: 1, todas: 0 })
   })
 })

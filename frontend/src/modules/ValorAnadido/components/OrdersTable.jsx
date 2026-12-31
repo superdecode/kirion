@@ -97,7 +97,7 @@ const COLS = [
 ]
 
 /** Tabla con la barra de acciones por seleccion y la paginacion dentro de la tarjeta, como Surtido. */
-export default function OrdersTable({ rows, total, page, pageSize, onPageChange, onPageSizeChange, selected, onToggle, onToggleAll, onClearSelected, onAssign, onStatus, onExportSelected, can, onOpen }) {
+export default function OrdersTable({ rows, total, page, pageSize, onPageChange, onPageSizeChange, selected, onToggle, onToggleAll, onSelectFiltered, onClearSelected, onAssign, onStatus, onExportSelected, can, onOpen }) {
   const { t } = useI18nStore()
   const allChecked = rows.length > 0 && rows.every((r) => selected.has(r.obc))
   const someChecked = selected.size > 0
@@ -106,6 +106,7 @@ export default function OrdersTable({ rows, total, page, pageSize, onPageChange,
       {someChecked && (
         <div className="flex flex-wrap items-center gap-3 border-b border-primary-100 bg-primary-50 px-4 py-2.5">
           <span className="text-xs font-semibold tabular-nums text-primary-700">{t('va.assign.selected').replace('{n}', selected.size)}</span>
+          {allChecked && selected.size < total && <button type="button" className="text-xs font-semibold text-primary-700 underline hover:text-primary-800" onClick={onSelectFiltered}>{t('va.selectFiltered').replace('{n}', total)}</button>}
           {can.assign && <button type="button" className="inline-flex items-center gap-1.5 rounded-lg bg-primary-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-700" onClick={onAssign}><UserCheck size={12} /> {t('va.assign.open')}</button>}
           {(can.complete || can.resolve || can.reassign || can.reopen) && <button type="button" className="inline-flex items-center gap-1.5 rounded-lg border border-primary-200 bg-white px-3 py-1.5 text-xs font-semibold text-primary-700 hover:bg-primary-100" onClick={onStatus}><RefreshCw size={12} /> {t('va.bulk.status')}</button>}
           {can.export && <button type="button" className="inline-flex items-center gap-1.5 rounded-lg bg-success-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-success-700" onClick={onExportSelected}><Download size={12} /> {t('va.export')}</button>}

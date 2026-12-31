@@ -107,10 +107,11 @@ export default function Ordenes() {
     <div className="flex h-full flex-col">
       <Header title={title} subtitle={t('va.subtitle')} actions={actions} />
       <OrdersFilters filters={filters} onPatch={patch} operators={data.operators} can={can}
+        partial={data.isPartial} total={filtered.length} onExport={() => doExport()}
         onClear={() => patch({ ...emptyFilters, ...defaultWindow(), tab: filters.tab })}
         completeMode={completeMode} onToggleComplete={() => setCompleteMode((v) => !v)}
         onAssign={openAssign} selectedCount={selected.size} />
-      <OrderTabs selected={filters.tab} counts={counts} onChange={(tab) => patch({ tab })} />
+      <OrderTabs selected={filters.tab} counts={counts} onChange={(tab) => patch({ tab, dateBy: '' })} />
 
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
         {data.isError && <p role="alert" className="rounded-xl bg-danger-50 px-3 py-2 text-xs font-semibold text-danger-700">{t('va.loadError')} {data.error?.response?.data?.error ? apiErrorText(data.error, t) : data.error?.message}</p>}
@@ -121,6 +122,7 @@ export default function Ordenes() {
         )}
         <OrdersTable rows={pageRows} total={filtered.length} page={page} pageSize={pageSize} onPageChange={setPage}
           onPageSizeChange={(n) => { setPageSize(n); setPage(1) }} selected={selected} onToggle={toggle} onToggleAll={toggleAll}
+          onSelectFiltered={() => setSelected(new Set(filtered.map((r) => r.obc)))}
           onClearSelected={() => setSelected(new Set())} onAssign={openAssign} onStatus={() => setBulk('status')} onExportSelected={() => doExport(true)}
           can={can} onOpen={setDetailObc} />
       </div>

@@ -1,12 +1,24 @@
 import { normalizeCodeFast } from '../../Shared/Wms/normalizeCode'
 import { toDateKey } from '../../../core/utils/dateFormat'
-import { matchesTab, countTabs } from './etiquetado'
+import { matchesTab, VA_TABS } from './etiquetado'
 
 export const UNASSIGNED = '__unassigned__'
-export const emptyFilters = { tab: 'pendientes', search: '', operators: [], dateFrom: '', dateTo: '', surtido: '', despacho: '' }
+export const emptyFilters = { tab: 'pendientes', search: '', operators: [], dateFrom: '', dateTo: '', dateBy: '', surtido: '', despacho: '' }
 
 const compact = (v) => normalizeCodeFast(v || '').replace(/[^A-Z0-9]/g, '').toLowerCase()
 export const rowDate = (r) => r.record.outboundTime || r.record.expectedTime || r.record.orderCreateTime || ''
+
+/** Fechas por las que puede cortar el rango. */
+export const DATE_BASES = ['delivery', 'assigned', 'completed']
+
+/** Fecha que usa una pestana: la elegida a mano o, si no, Completadas corta por termino y el resto por entrega. */
+export const dateBasisFor = (f, tab = f.tab) => (tab === f.tab && f.dateBy) || (tab === 'completadas' ? 'completed' : 'delivery')
+
+const basisDate = (r, basis) => {
+  if (basis === 'completed') return r.completedAt
+  if (basis === 'assigned') return r.assignedAt
+  return rowDate(r)
+}
 
 /** Filtros que no son la pestana. Buscar por orden ignora el rango de fechas, como en Surtido. */
 export function applyFilters(rows, f) {
@@ -30,7 +42,7 @@ export function applyFilters(rows, f) {
       return hay.includes(q) || (qc && hayCompact.includes(qc))
     }
     if (f.dateFrom || f.dateTo) {
-      const d = toDateKey(rowDate(r))
+      const d = toDateKey(basisDate(r, f.dateBy))
       if (!d || d === '—') return false
       if (f.dateFrom && d < f.dateFrom) return false
       if (f.dateTo && d > f.dateTo) return false
@@ -39,8 +51,13 @@ export function applyFilters(rows, f) {
   })
 }
 
-/** Filas visibles y contadores de pestanas (los contadores respetan los demas filtros). */
+/** Filas visibles y contadores: cada contador usa la fecha con la que abre su pestana. */
 export function visibleRows(rows, f) {
-  const base = applyFilters(rows, f)
-  return { counts: countTabs(base), rows: base.filter((r) => matchesTab(r, f.tab)) }
+  const byBasis = {}
+  const rowsOf = (tab) => {
+    const dateBy = dateBasisFor(f, tab)
+    byBasis[dateBy] ??= applyFilters(rows, { ...f, dateBy })
+    return byBasis[dateBy].filter((r) => matchesTab(r, tab))
+  }
+  return { counts: Object.fromEntries(VA_TABS.map((tab) => [tab, rowsOf(tab).length])), rows: rowsOf(f.tab) }
 }

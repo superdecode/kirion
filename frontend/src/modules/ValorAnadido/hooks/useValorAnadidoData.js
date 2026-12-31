@@ -1,9 +1,10 @@
-import { useMemo } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useEffect, useMemo } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from '../../../core/stores/authStore'
 import {
   getOutboundList, getOrderTracking, getRecords,
 } from '../../Surtido/services/surtidoService'
+import { getCacheStatus, subscribeSheetCache } from '../../WmsHub/services/googleSheetsService'
 import { trackingDaysFor } from '../../Surtido/utils/trackingWindow'
 import { getOverview, getOperators, getTeams } from '../services/valorAnadidoService'
 import { buildRows, buildOrderIndex } from '../utils/etiquetado'
@@ -16,6 +17,7 @@ const BY_OBC = (list, key = 'outbound_order_no') =>
  * de Surtido (['wms-order-tracking']). Solo se agrega el registro de Valor Anadido.
  */
 export function useValorAnadidoData({ dateFrom }) {
+  const qc = useQueryClient()
   const backendOnline = useAuthStore((s) => s.backendOnline)
   const days = trackingDaysFor(dateFrom)
 
@@ -40,6 +42,17 @@ export function useValorAnadidoData({ dateFrom }) {
     refetchOnWindowFocus: false, retry: 0, enabled: backendOnline,
   })
 
+  // La primera carga trae solo un tramo de la hoja: al llegar la lista completa se vuelve a leer.
+  const isPartial = sheet.data?.data?.partial ?? false
+  useEffect(() => {
+    if (!isPartial) return undefined
+    const reloadWhenFull = (type, status) => {
+      if (type === 'outbound' && status.rows > 0 && !status.partial) qc.invalidateQueries({ queryKey: ['wms-outbound'] })
+    }
+    reloadWhenFull('outbound', getCacheStatus('outbound'))
+    return subscribeSheetCache(reloadWhenFull)
+  }, [isPartial, qc])
+
   const records = getRecords(sheet.data)
   const trackingList = getRecords(tracking.data)
   const vaList = overview.data?.data?.orders ?? []
@@ -55,7 +68,7 @@ export function useValorAnadidoData({ dateFrom }) {
   const vaMap = useMemo(() => BY_OBC(vaList), [vaList])
 
   return {
-    rows, index, vaMap, records,
+    rows, index, vaMap, records, isPartial,
     updatedAt: sheet.dataUpdatedAt || null,
     refreshing: sheet.isFetching || overview.isFetching,
     operators: operators.data?.data ?? [],
