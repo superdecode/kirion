@@ -40,6 +40,20 @@ export async function getPublicTableColumns(queryable, tableName) {
   return cols
 }
 
+/**
+ * Valor SQL de assigned_at al actualizar una orden, o null si no cambia. Una sola regla por UPDATE:
+ * Postgres rechaza asignar dos veces la misma columna.
+ * - asignar o reasignar (sin status): fecha de ahora, aunque sea el mismo surtidor;
+ * - edicion rapida (surtidor + status): solo cambia si cambio el surtidor, para que editar una nota no mueva la fecha;
+ * - quitar surtidor: se limpia.
+ */
+export function assignedAtExpression({ surtidorId, status, surtidorParam }) {
+  if (surtidorId === undefined) return status === 'assigned' ? 'now()' : null
+  if (!surtidorId) return 'NULL'
+  if (status === undefined) return 'now()'
+  return `CASE WHEN surtidor_id IS DISTINCT FROM ${surtidorParam} THEN now() ELSE COALESCE(assigned_at, now()) END`
+}
+
 export async function upsertOrderTrackingSnapshot(queryable, tenantId, outboundOrderNo, snapshot = {}) {
   if (!outboundOrderNo) return
   const trackingColumns = await getPublicTableColumns(queryable, 'pick_order_tracking')

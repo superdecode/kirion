@@ -18,7 +18,7 @@ import { parseScannedAt } from '../utils/scannedAt.js'
 import { runSurtidoSessionCreation } from '../utils/surtidoWriteLock.js'
 import { SURTIDO_COUNT_QUERY } from '../utils/surtidoLimits.js'
 import { importedSessionExpression, importSessionFilterClauses, importSessionDateClause } from '../utils/surtidoImportFilters.js'
-import { getPublicTableColumns, upsertOrderTrackingSnapshot } from '../utils/orderTracking.js'
+import { assignedAtExpression, getPublicTableColumns, upsertOrderTrackingSnapshot } from '../utils/orderTracking.js'
 import {
   INV_SCAN_STATUSES, tenantLockKey, dateKeyInTZ, isValidSectionCode,
   generateInventorySectionCode, generatedTarimaCode, normalizeInventoryScanBatch,
@@ -3375,7 +3375,6 @@ router.post('/order-tracking/bulk',
           if (status !== undefined && txTrackingColumns.has('status')) {
             fields.push(`status = $${p++}`); params.push(requestedStatus)
             if (status === 'assigned') {
-              if (txTrackingColumns.has('assigned_at')) fields.push(`assigned_at = now()`)
               if (txTrackingColumns.has('assigned_by')) { fields.push(`assigned_by = $${p++}`); params.push(userNombre) }
             }
             if (status === 'sorting' && txTrackingColumns.has('sorting_started_at'))            fields.push(`sorting_started_at = now()`)
@@ -3386,12 +3385,13 @@ router.post('/order-tracking/bulk',
               if (txTrackingColumns.has('validated_by')) { fields.push(`validated_by = $${p++}`); params.push(userNombre) }
             }
           }
+          const assignedAt = assignedAtExpression({ surtidorId: surtidor_id, status, surtidorParam: `$${p}` })
+          if (assignedAt && txTrackingColumns.has('assigned_at')) fields.push(`assigned_at = ${assignedAt}`)
           if (surtidor_id !== undefined && txTrackingColumns.has('surtidor_id')) {
             fields.push(`surtidor_id = $${p++}`); params.push(surtidor_id || null)
             if (txTrackingColumns.has('surtidor_nombre')) {
               fields.push(`surtidor_nombre = $${p++}`); params.push(surtidorNombre)
             }
-            if (surtidor_id && txTrackingColumns.has('assigned_at')) fields.push(`assigned_at = COALESCE(assigned_at, now())`)
           }
           if (notes !== undefined && txTrackingColumns.has('notes')) {
             if (requestedStatus === 'cancelled' && normalizedNotes) {
@@ -3601,7 +3601,6 @@ router.put('/order-tracking/:obc',
         fields.push(`status = $${p++}`); params.push(requestedStatus)
         const userNombre = req.fullUser?.nombre_completo || null
         if (status === 'assigned') {
-          if (trackingColumns.has('assigned_at')) fields.push(`assigned_at = now()`)
           if (trackingColumns.has('assigned_by')) { fields.push(`assigned_by = $${p++}`); params.push(userNombre) }
         }
         if (status === 'sorting' && trackingColumns.has('sorting_started_at'))            fields.push(`sorting_started_at = now()`)
@@ -3612,12 +3611,13 @@ router.put('/order-tracking/:obc',
           if (trackingColumns.has('validated_by')) { fields.push(`validated_by = $${p++}`); params.push(userNombre) }
         }
       }
+      const assignedAt = assignedAtExpression({ surtidorId: surtidor_id, status, surtidorParam: `$${p}` })
+      if (assignedAt && trackingColumns.has('assigned_at')) fields.push(`assigned_at = ${assignedAt}`)
       if (surtidor_id !== undefined && trackingColumns.has('surtidor_id')) {
         fields.push(`surtidor_id = $${p++}`); params.push(surtidor_id || null)
         if (trackingColumns.has('surtidor_nombre')) {
           fields.push(`surtidor_nombre = $${p++}`); params.push(surtidorNombre)
         }
-        if (surtidor_id && trackingColumns.has('assigned_at')) fields.push(`assigned_at = COALESCE(assigned_at, now())`)
       }
       if (third_order_no !== undefined && trackingColumns.has('third_order_no')) { fields.push(`third_order_no = $${p++}`); params.push(normalizeOptionalText(third_order_no)) }
       if (receiver_name !== undefined && trackingColumns.has('receiver_name')) { fields.push(`receiver_name = $${p++}`); params.push(normalizeOptionalText(receiver_name)) }
